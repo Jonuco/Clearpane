@@ -10,7 +10,7 @@ public struct DecodedImage: @unchecked Sendable {
 }
 public enum ImageDecoder {
     /// CPU decoding and bitmap resizing. No ImageIO, NSImage file loading, Core Image, or Metal.
-    public static func decode(_ url: URL, maximumDimension: Int = 3200) throws -> DecodedImage {
+    public static func decode(_ url: URL, maximumDimension: Int? = 3200) throws -> DecodedImage {
         let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
         guard size > 0, size <= 128 * 1024 * 1024 else {
             throw ViewerError.message("File is empty or exceeds 128 MiB.")
@@ -33,6 +33,10 @@ public enum ImageDecoder {
                 bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue).union(.byteOrder32Big),
                 provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else {
             throw ViewerError.message("Cannot create the image bitmap.")
+        }
+        // Full resolution is requested only while inspecting detail; the same input limits apply.
+        guard let maximumDimension else {
+            return DecodedImage(image: image, originalWidth: width, originalHeight: height)
         }
         let limit = max(1, min(maximumDimension, 4096))
         let scale = min(1, Double(limit) / Double(max(width, height)))

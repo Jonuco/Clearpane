@@ -11,3 +11,6 @@ These encoders are fixture authoring tools, not application dependencies.
 
 rotate/mirror/transpose/crop.avif derive from sample.avif by adding standard
 container properties. Reproduce with scripts/generate-transform-fixtures.py.
+
+wide.bmp is a synthetic 5000x2 red bitmap with a one-pixel green vertical detail.
+It verifies full-resolution inspection independently of the preview size cap.

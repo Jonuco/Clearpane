@@ -147,6 +147,57 @@ struct ViewerCoreTests {
         try expectEqual(hidden.current.lastPathComponent, ".hidden.jpg")
         try expectEqual(hidden.files.count, 4)
     }
+    func testNativeResolutionRetainsDetailBeyondPreviewLimit() throws {
+        let url = fixture("wide.bmp")
+        let preview = try ImageDecoder.decode(url, maximumDimension: 64)
+        let detail = try ImageDecoder.decode(url, maximumDimension: nil)
+        try expectEqual(preview.image.width, 64)
+        try expectEqual(detail.image.width, 5000)
+        try expectEqual(detail.image.height, 2)
+        let pixels = detail.image.dataProvider!.data! as Data
+        // The single-pixel green detail survives; upscaling a preview cannot recover it.
+        try expectEqual(Array(pixels[(2500 * 4)..<(2500 * 4 + 4)]), [0,255,0,255])
+    }
+    func testRetinaZoomAnchorsClickedDetail() throws {
+        var viewport = PhotoViewport()
+        viewport.setImage(pixels: CGSize(width: 4000, height: 3000))
+        viewport.update(size: CGSize(width: 1000, height: 750), backingScale: 2)
+        try expectEqual(viewport.imageRect, CGRect(x: 0, y: 0, width: 1000, height: 750))
+        viewport.zoom(at: CGPoint(x: 600, y: 400))
+        try expectTrue(viewport.isZoomed)
+        try expectEqual(viewport.imageRect.size, CGSize(width: 2000, height: 1500))
+        try expectEqual(viewport.imageRect.minX + viewport.imageRect.width * 0.6, 600)
+        try expectEqual(viewport.imageRect.minY + viewport.imageRect.height * (400.0 / 750.0), 400)
+        viewport.reset()
+        try expectTrue(!viewport.isZoomed)
+        try expectEqual(viewport.imageRect.size, CGSize(width: 1000, height: 750))
+    }
+    func testPanningStopsAtEdgesAndCentersShortDimension() throws {
+        var viewport = PhotoViewport()
+        viewport.setImage(pixels: CGSize(width: 4000, height: 1000))
+        viewport.update(size: CGSize(width: 1000, height: 750), backingScale: 2)
+        viewport.zoom(at: CGPoint(x: 500, y: 375))
+        viewport.pan(by: CGSize(width: 100000, height: 100000))
+        try expectEqual(viewport.imageRect.origin, CGPoint(x: 0, y: 125))
+        viewport.pan(by: CGSize(width: -100000, height: -100000))
+        try expectEqual(viewport.imageRect.origin, CGPoint(x: -1000, y: 125))
+        viewport.reset()
+        viewport.pan(by: CGSize(width: 100, height: 100))
+        try expectEqual(viewport.imageRect.origin, CGPoint(x: 0, y: 250))
+    }
+    func testResizeAndScreenChangePreserveInspectedCenter() throws {
+        var viewport = PhotoViewport()
+        viewport.setImage(pixels: CGSize(width: 4000, height: 3000))
+        viewport.update(size: CGSize(width: 1000, height: 750), backingScale: 2)
+        viewport.zoom(at: CGPoint(x: 500, y: 375))
+        viewport.update(size: CGSize(width: 800, height: 600), backingScale: 2)
+        try expectEqual(viewport.imageRect, CGRect(x: -600, y: -450, width: 2000, height: 1500))
+        viewport.update(size: CGSize(width: 800, height: 600), backingScale: 1)
+        try expectEqual(viewport.imageRect, CGRect(x: -1600, y: -1200, width: 4000, height: 3000))
+        viewport.setImage(pixels: CGSize(width: 1600, height: 1200))
+        try expectTrue(!viewport.isZoomed)
+        try expectEqual(viewport.imageRect, CGRect(x: 0, y: 0, width: 800, height: 600))
+    }
     func testMissingAndUnsupportedFiles() throws {
         let dir = try temporaryDirectory()
         try expectThrows(try FolderIndex(opening: dir.appendingPathComponent("missing.jpg")))
@@ -167,6 +218,10 @@ struct TestRunner {
             ("testCorruptAndTruncatedFilesFail", { try $0.testCorruptAndTruncatedFilesFail() }),
             ("testOversizedEncodedFileIsRejectedBeforeRead", { try $0.testOversizedEncodedFileIsRejectedBeforeRead() }),
             ("testNaturalFolderOrderFilteringAndBounds", { try $0.testNaturalFolderOrderFilteringAndBounds() }),
+            ("testNativeResolutionRetainsDetailBeyondPreviewLimit", { try $0.testNativeResolutionRetainsDetailBeyondPreviewLimit() }),
+            ("testRetinaZoomAnchorsClickedDetail", { try $0.testRetinaZoomAnchorsClickedDetail() }),
+            ("testPanningStopsAtEdgesAndCentersShortDimension", { try $0.testPanningStopsAtEdgesAndCentersShortDimension() }),
+            ("testResizeAndScreenChangePreserveInspectedCenter", { try $0.testResizeAndScreenChangePreserveInspectedCenter() }),
             ("testMissingAndUnsupportedFiles", { try $0.testMissingAndUnsupportedFiles() })
         ]
         var failures = 0

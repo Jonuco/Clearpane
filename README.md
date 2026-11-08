@@ -39,7 +39,14 @@ programą, todėl po pakeitimų ją reikia iš naujo subuildinti ir uždaryti se
 - `←` / `→` arba įrankių juostos rodyklės: ankstesnė / kita nuotrauka.
   Tarpas taip pat pereina pirmyn. Aplanko galuose navigacija sustoja.
 - `⌃⌘F`, dvigubas paspaudimas ant nuotraukos arba viso ekrano mygtukas: full screen.
-  `Esc` grąžina iš viso ekrano.
+  `Esc` grąžina iš viso ekrano, jei nuotrauka nėra priartinta.
+- Vienas paspaudimas ant nuotraukos: **100 %** ties paspausta detale.
+  Laikyk kairį pelės mygtuką ir tempk, kad pastumtum priartintą vaizdą.
+  Pakartotinis paspaudimas arba `Esc` grąžina visą nuotrauką. Navigacija į kitą
+  nuotrauką taip pat grąžina bendrą vaizdą.
+- 100 % reiškia vieną originalo pikselį vienam fiziniam ekrano pikseliui,
+  įskaitant Retina ir išorinius ekranus. Originali raiška užkraunama fone tik
+  priartinus; kol kraunama, rodoma padidinta peržiūra ir būsenos pranešimas.
 - `⌘D` arba pusiau užpildyto apskritimo mygtukas: 220 ms fade įjungimas / išjungimas.
   Pasirinkimas išsaugomas. macOS Reduce Motion automatiškai išjungia fade.
 
@@ -50,7 +57,10 @@ instrukcijas su procesoriaus galimybių patikra; senesniems Intel parenkamas
 palaikomas instrukcijų rinkinys. Nenaudojami ImageIO, Quick Look,
 Core Image, Metal ar VideoToolbox. CPU bitmap kontekstas sumažina dideles nuotraukas
 iki 3200 px ilgesnės kraštinės; atmintyje saugoma dabartinė peržiūra ir tik perėjimo
-metu — ankstesnė. Nuolatinio animacijos ciklo ar neriboto cache nėra.
+metu — ankstesnė. Priartinus papildomai laikoma viena originalios raiškos
+nuotrauka; grįžus į bendrą vaizdą arba pakeitus failą ji atlaisvinama. Didelių
+originalų užkrovimas gali trumpam naudoti daugiau CPU ir atminties.
+Nuolatinio animacijos ciklo ar neriboto cache nėra.
 
 Sąsaja yra native AppKit, vaizdas piešiamas ne layer-backed NSView per CoreGraphics.
 Galutinį langą vis tiek komponuoja macOS WindowServer. Tai gali padėti apeiti

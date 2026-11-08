@@ -4,7 +4,8 @@
 
 A small, native Swift/AppKit still-photo viewer for macOS 15.0 and later (including
 macOS 15.8), built for both x86_64 and arm64. Keep scope focused on opening a photo,
-browsing its folder, full screen, and an optional short cross dissolve.
+browsing its folder, full screen, an optional short cross dissolve, and
+click-to-100% detail inspection with bounded mouse panning.
 
 ## Rendering and performance
 
@@ -17,8 +18,14 @@ browsing its folder, full screen, and an optional short cross dissolve.
   do not promise complete independence from the GPU or a guaranteed OpenCore fix.
 - Decode/scan on the serial background queue. Never move expensive work onto the
   main actor. Cancel pending work and reject stale results by request generation.
-- Retain only the current display bitmap and, while fading, the previous bitmap.
+- Retain the current display bitmap and, while fading, the previous bitmap.
+  Only while zoomed, allow one full-resolution detail bitmap, decoded on demand.
+  Release detail on fit/navigation, reject stale detail results, and never retain
+  both a fade image and a full-resolution detail image.
   Do not add an unbounded cache, continuous redraw, or speculative decoding.
+- 100% means one source pixel per backing display pixel (including Retina).
+  Keep the clicked location anchored, clamp panning, and preserve the inspected
+  center when resizing or changing screens. Esc returns to fit before exiting full screen.
 - Keep input, dimensions, and allocation limits. Check integer arithmetic and
   every codec return value. Native buffers have one documented owner.
 - Respect Reduce Motion, and stop the timer after each transition.
@@ -40,7 +47,9 @@ repository as part of a routine build.
 ## Required verification
 
 1. `make test` (standalone Swift checks; no XCTest/Testing dependency): real JPEG, PNG, AVIF, WebP, orientation, alpha, corruption,
-   resizing, size limits, natural folder order and navigation boundaries.
+   resizing, size limits, natural folder order and navigation boundaries. Include
+   source-resolution detail beyond the preview cap, Retina pixel mapping, clicked
+   anchors, pan bounds, fit reset, resizing and screen-scale changes.
 2. `make universal`: compile and ad-hoc sign Intel + Apple Silicon application.
 3. `make verify`: inspect bundle, signature, deployment target, dynamic links.
 4. For UI changes follow docs/MANUAL_TESTS.md, reporting what was actually run.

@@ -50,3 +50,25 @@ using docs/MANUAL_TESTS.md. HDR/ICC accuracy is outside this initial SDR version
 
 The app may already be running an earlier in-memory executable from acceptance
 attempts. Quit and launch the final bundle again before evaluating its speed.
+
+## 100% detail inspection update
+
+- `make test` and `./scripts/test.sh --sanitize=address`: 14/14 checks passed.
+  New checks verify a one-pixel detail in a 5000 px BMP survives full-resolution
+  loading beyond the display-preview cap, Retina pixel mapping, anchoring,
+  bounded panning, fit reset and resize/screen-scale center preservation.
+- `make universal` passed after the final drawing-clip fix, including bundle,
+  ad-hoc signature, both architectures, macOS 15.0 deployment and system-only
+  dynamic dependencies. No codec libraries or CPU/GPU paths changed.
+- Native UI checked on Intel/macOS 15.8.2 using a separate QA app and a synthetic
+  4000x3000 grid. Clicking switched to 100%, full-detail loading completed, drag
+  moved the image without toggling fit, and Esc returned to fit.
+- Visual testing found oversized images could draw behind the toolbar. An
+  explicit canvas clip fixed it; the final zoomed screenshot confirmed the
+  toolbar and title bar remain separate from the image.
+- Full-screen toolbar action, zoom inside full screen, Esc-to-fit while staying
+  full screen, and a second Esc to exit full screen were verified in the UI.
+- Cross-screen movement and pan-edge bounds have automated geometry coverage;
+  they were not additionally exercised on multiple physical displays. ARM
+  remains cross-compiled, not runtime-tested. Full manual-checklist completion
+  and OpenCore compatibility across real photo collections are not implied.

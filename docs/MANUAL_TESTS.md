@@ -25,4 +25,20 @@ Record OS, architecture, GPU, application build and outcomes in VALIDATION.md.
 10. Test GPU artifacts with fade both on and off. Record separately from decoder
     tests. CPU decoding does not remove the WindowServer compositor dependency.
 
+## Detail inspection
+
+11. Open a photo wider than 4096 px with visible small text/details. Click an
+    off-center detail: it stays under the pointer at 100%. The loading-detail
+    status must disappear after native-resolution pixels replace the preview.
+12. Drag while zoomed: image follows the pointer without jumping. Drag past each
+    edge: it clamps; dimensions smaller than the viewport stay centered.
+    Releasing after a drag must not toggle back to fit; a plain click must.
+13. In full screen, zoom then press Esc: return to fit while remaining full screen.
+    Press Esc again to exit full screen. Check double click and toolbar still work.
+14. Resize or move between Retina/non-Retina screens while zoomed: preserve the
+    inspected center with one image pixel per backing pixel. Pan after resizing.
+15. Zoom, immediately return to fit, navigate or open another folder while detail
+    is loading. No stale detail may replace the new photo or restore zoom.
+    Repeat across photos; full-resolution bitmaps should be released on fit.
+
 No claims of passing are implied by this checklist.

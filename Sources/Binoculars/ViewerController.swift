@@ -14,6 +14,9 @@ final class ViewerController: NSWindowController {
         return queue
     }()
     private var generation = 0
+    private var detailRequest = 0
+    private var detailOperation: Operation?
+    private var photoStatus = ""
     private let status = NSTextField(labelWithString: "No photo selected")
     private let count = NSTextField(labelWithString: "—")
     private var previousButton: NSButton!
@@ -37,6 +40,7 @@ final class ViewerController: NSWindowController {
         canvas.onOpen = { [weak self] in self?.open($0) }
         canvas.onNavigate = { [weak self] in self?.navigate($0) }
         canvas.onFullScreen = { [weak self] in self?.toggleFullScreen() }
+        canvas.onZoomChanged = { [weak self] in self?.zoomChanged($0) }
         window.center()
         window.makeFirstResponder(canvas)
     }
@@ -91,6 +95,7 @@ final class ViewerController: NSWindowController {
         generation += 1
         let request = generation
         queue.cancelAllOperations()
+        canvas.prepareForLoading()
         index = nil; updateControls(); status.stringValue = "Reading folder…"
         queue.addOperation { [weak self] in
             let result = Result { try FolderIndex(opening: url) }
@@ -116,6 +121,7 @@ final class ViewerController: NSWindowController {
         generation += 1
         let request = generation, url = folder.current
         queue.cancelAllOperations()
+        canvas.prepareForLoading()
         updateControls()
         status.stringValue = "Loading \(url.lastPathComponent)…"
         window?.title = "\(url.lastPathComponent) — Binoculars"
@@ -127,9 +133,10 @@ final class ViewerController: NSWindowController {
                 switch result {
                 case .success(let decoded):
                     let fade = self.fadeEnabled && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-                    self.canvas.show(decoded.image, fade: fade)
+                    self.canvas.show(decoded.image, originalSize: CGSize(width: decoded.originalWidth, height: decoded.originalHeight), fade: fade)
                     self.canvas.setAccessibilityLabel(url.lastPathComponent)
-                    self.status.stringValue = "\(url.lastPathComponent)  ·  \(decoded.originalWidth) × \(decoded.originalHeight)"
+                    self.photoStatus = "\(url.lastPathComponent)  ·  \(decoded.originalWidth) × \(decoded.originalHeight)"
+                    self.status.stringValue = self.photoStatus
                 case .failure(let error):
                     self.canvas.showError("\(url.lastPathComponent)\n\(error.localizedDescription)")
                     self.status.stringValue = "Cannot decode \(url.lastPathComponent)"
@@ -137,6 +144,36 @@ final class ViewerController: NSWindowController {
                 self.window?.makeFirstResponder(self.canvas)
             }
         }
+    }
+    private func zoomChanged(_ zoomed: Bool) {
+        detailRequest += 1
+        detailOperation?.cancel()
+        detailOperation = nil
+        status.stringValue = photoStatus + (zoomed ? "  ·  100%" : "")
+        guard zoomed, canvas.needsFullResolution, let url = index?.current else { return }
+        let request = detailRequest, imageRequest = generation
+        status.stringValue = photoStatus + "  ·  100% — loading detail…"
+        let operation = BlockOperation { [weak self] in
+            let result = autoreleasepool { Result { try ImageDecoder.decode(url, maximumDimension: nil) } }
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == imageRequest, self.detailRequest == request else { return }
+                self.detailOperation = nil
+                switch result {
+                case .success(let decoded):
+                    if self.canvas.showDetail(decoded.image) {
+                        self.status.stringValue = self.photoStatus + "  ·  100%"
+                    } else {
+                        self.canvas.resetZoom()
+                        self.status.stringValue = "Photo changed — reopen it to inspect detail"
+                    }
+                case .failure(let error):
+                    self.canvas.resetZoom()
+                    self.status.stringValue = "Cannot load detail: \(error.localizedDescription)"
+                }
+            }
+        }
+        detailOperation = operation
+        queue.addOperation(operation)
     }
     private func updateControls() {
         previousButton.isEnabled = (index?.position ?? 0) > 0
