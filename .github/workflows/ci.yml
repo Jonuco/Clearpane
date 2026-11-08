@@ -1,0 +1,17 @@
+name: Build and test
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test native architecture
+        run: make test
+      - name: Build both architectures and verify bundle
+        run: make universal
+      - name: Preserve app permissions in ZIP
+        run: ditto -c -k --keepParent dist/Binoculars.app dist/Binoculars-universal.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Binoculars-universal
+          path: dist/Binoculars-universal.zip

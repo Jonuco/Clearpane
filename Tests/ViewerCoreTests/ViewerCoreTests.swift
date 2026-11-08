@@ -1,0 +1,180 @@
+import Foundation
+import CoreGraphics
+import ViewerCore
+
+private final class ScratchSpace {
+    var directories: [URL] = []
+    deinit { for url in directories { try? FileManager.default.removeItem(at: url) } }
+}
+private struct CheckFailure: Error, CustomStringConvertible {
+    let description: String
+}
+private func expectEqual<T: Equatable>(_ a: T, _ b: T, _ message: String = "", file: StaticString = #filePath, line: UInt = #line) throws {
+    guard a == b else { throw CheckFailure(description: "\(file):\(line): \(a) != \(b) \(message)") }
+}
+private func expectLess<T: Comparable>(_ a: T, _ b: T, _ message: String = "", file: StaticString = #filePath, line: UInt = #line) throws {
+    guard a < b else { throw CheckFailure(description: "\(file):\(line): \(a) >= \(b) \(message)") }
+}
+private func expectGreater<T: Comparable>(_ a: T, _ b: T, _ message: String = "", file: StaticString = #filePath, line: UInt = #line) throws {
+    guard a > b else { throw CheckFailure(description: "\(file):\(line): \(a) <= \(b) \(message)") }
+}
+private func expectTrue(_ value: Bool, file: StaticString = #filePath, line: UInt = #line) throws {
+    guard value else { throw CheckFailure(description: "\(file):\(line): expected true") }
+}
+private func expectThrows<T>(_ expression: @autoclosure () throws -> T, file: StaticString = #filePath, line: UInt = #line) throws {
+    do { _ = try expression() } catch { return }
+    throw CheckFailure(description: "\(file):\(line): expected an error")
+}
+struct ViewerCoreTests {
+    private let scratch = ScratchSpace()
+    private func fixture(_ name: String) -> URL {
+        Bundle.module.url(forResource: name, withExtension: nil, subdirectory: "Fixtures")!
+    }
+    private func temporaryDirectory() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        scratch.directories.append(url)
+        return url
+    }
+    func testRealJPEGPNGWebPAndAVIF() throws {
+        for ext in ["jpg", "png", "webp", "avif"] {
+            let decoded = try ImageDecoder.decode(fixture("sample.\(ext)"))
+            try expectEqual(decoded.originalWidth, 16, ext)
+            try expectEqual(decoded.originalHeight, 12, ext)
+            try expectEqual(decoded.image.width, 16, ext)
+            // Top-left quadrant is red. Allows a small lossy JPEG conversion error.
+            let bytes = decoded.image.dataProvider!.data! as Data
+            try expectGreater(bytes[0], 220, ext)
+            try expectLess(bytes[1], 35, ext)
+            try expectLess(bytes[2], 35, ext)
+            try expectEqual(bytes[3], 255, ext)
+        }
+    }
+    func testWebPExifOrientation() throws {
+        let original = try Data(contentsOf: fixture("sample.webp"))
+        func little32(_ value: Int) -> Data {
+            Data((0..<4).map { UInt8((value >> ($0 * 8)) & 255) })
+        }
+        let exif = Data([0x49,0x49,42,0,8,0,0,0,1,0,0x12,1,3,0,1,0,0,0,6,0,0,0,0,0,0,0])
+        var body = Data("WEBPVP8X".utf8)
+        body.append(little32(10))
+        body.append(contentsOf: [8,0,0,0,15,0,0,11,0,0])
+        body.append(original.dropFirst(12))
+        body.append(Data("EXIF".utf8)); body.append(little32(exif.count)); body.append(exif)
+        var input = Data("RIFF".utf8); input.append(little32(body.count)); input.append(body)
+        let url = try temporaryDirectory().appendingPathComponent("rotated.webp")
+        try input.write(to: url)
+        let decoded = try ImageDecoder.decode(url)
+        try expectEqual(decoded.image.width, 12)
+        try expectEqual(decoded.image.height, 16)
+        let bytes = decoded.image.dataProvider!.data! as Data
+        try expectEqual(Array(bytes.prefix(4)), [0,0,255,255])
+    }
+    func testAVIFContainerTransforms() throws {
+        for (name, width, height, red, green) in [
+            ("rotate.avif", 12, 16, 0, 255), ("mirror.avif", 16, 12, 0, 255),
+            ("transpose.avif", 12, 16, 255, 0), ("crop.avif", 8, 6, 255, 0)
+        ] {
+            let decoded = try ImageDecoder.decode(fixture(name))
+            try expectEqual(decoded.image.width, width, name)
+            try expectEqual(decoded.image.height, height, name)
+            let bytes = decoded.image.dataProvider!.data! as Data
+            try expectEqual(Int(bytes[0]), red, name)
+            try expectEqual(Int(bytes[1]), green, name)
+        }
+    }
+    func testDisplayBitmapIsBounded() throws {
+        let decoded = try ImageDecoder.decode(fixture("sample.avif"), maximumDimension: 8)
+        try expectEqual(decoded.originalWidth, 16)
+        try expectEqual(decoded.image.width, 8)
+        try expectEqual(decoded.image.height, 6)
+    }
+    func testPremultipliedAlpha() throws {
+        let decoded = try ImageDecoder.decode(fixture("alpha.png"))
+        let bytes = decoded.image.dataProvider!.data! as Data
+        try expectEqual(Array(bytes.prefix(4)), [128, 64, 32, 128])
+    }
+    func testAllEightJPEGOrientations() throws {
+        let source = try Data(contentsOf: fixture("sample.jpg"))
+        let dir = try temporaryDirectory()
+        // Expected color of transformed top-left pixel (red, green, blue, white).
+        let colors: [[UInt8]] = [[255,0,0], [0,255,0], [255,255,255], [0,0,255],
+                                [255,0,0], [0,0,255], [255,255,255], [0,255,0]]
+        for orientation in 1...8 {
+            var exif = Data([0x45,0x78,0x69,0x66,0,0, 0x49,0x49,42,0,8,0,0,0,
+                             1,0, 0x12,1,3,0,1,0,0,0,UInt8(orientation),0,0,0, 0,0,0,0])
+            let length = exif.count + 2
+            exif.insert(contentsOf: [0xff,0xe1,UInt8(length >> 8),UInt8(length & 255)], at: 0)
+            var input = Data(source.prefix(2)); input.append(exif); input.append(source.dropFirst(2))
+            let url = dir.appendingPathComponent("orientation-\(orientation).jpg")
+            try input.write(to: url)
+            let image = try ImageDecoder.decode(url)
+            try expectEqual(image.image.width, orientation >= 5 ? 12 : 16)
+            try expectEqual(image.image.height, orientation >= 5 ? 16 : 12)
+            let bytes = image.image.dataProvider!.data! as Data
+            for c in 0..<3 { try expectLess(abs(Int(bytes[c]) - Int(colors[orientation-1][c])), 35, "orientation \(orientation), channel \(c)") }
+        }
+    }
+    func testCorruptAndTruncatedFilesFail() throws {
+        let dir = try temporaryDirectory()
+        let url = dir.appendingPathComponent("bad.avif")
+        for bytes in [Data(), Data("not an image".utf8), Data([0xff,0xd8,0xff,0xe1,0xff,0xff]),
+                      Data("RIFFxxxxWEBPxxxx".utf8), try Data(contentsOf: fixture("sample.avif")).prefix(40)] {
+            try bytes.write(to: url)
+            try expectThrows(try ImageDecoder.decode(url))
+        }
+    }
+    func testOversizedEncodedFileIsRejectedBeforeRead() throws {
+        let dir = try temporaryDirectory(), url = dir.appendingPathComponent("huge.jpg")
+        try expectTrue(FileManager.default.createFile(atPath: url.path, contents: nil))
+        let file = try FileHandle(forWritingTo: url)
+        try file.truncate(atOffset: 129 * 1024 * 1024); try file.close()
+        try expectThrows(try ImageDecoder.decode(url))
+    }
+    func testNaturalFolderOrderFilteringAndBounds() throws {
+        let dir = try temporaryDirectory()
+        for name in ["photo10.JPG", "photo2.avif", "photo1.webp", "notes.txt", ".hidden.jpg"] {
+            try Data([1]).write(to: dir.appendingPathComponent(name))
+        }
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("directory.jpg"), withIntermediateDirectories: false)
+        var index = try FolderIndex(opening: dir.appendingPathComponent("photo2.avif"))
+        try expectEqual(index.files.map(\.lastPathComponent), ["photo1.webp", "photo2.avif", "photo10.JPG"])
+        try expectEqual(index.position, 1)
+        index.move(1); try expectEqual(index.current.lastPathComponent, "photo10.JPG")
+        index.move(1); try expectEqual(index.position, 2)
+        index.move(-100); try expectEqual(index.position, 0)
+        let hidden = try FolderIndex(opening: dir.appendingPathComponent(".hidden.jpg"))
+        try expectEqual(hidden.current.lastPathComponent, ".hidden.jpg")
+        try expectEqual(hidden.files.count, 4)
+    }
+    func testMissingAndUnsupportedFiles() throws {
+        let dir = try temporaryDirectory()
+        try expectThrows(try FolderIndex(opening: dir.appendingPathComponent("missing.jpg")))
+        try expectThrows(try FolderIndex(opening: dir.appendingPathComponent("notes.txt")))
+    }
+}
+
+@main
+struct TestRunner {
+    static func main() {
+        let checks: [(String, (ViewerCoreTests) throws -> Void)] = [
+            ("testRealJPEGPNGWebPAndAVIF", { try $0.testRealJPEGPNGWebPAndAVIF() }),
+            ("testWebPExifOrientation", { try $0.testWebPExifOrientation() }),
+            ("testAVIFContainerTransforms", { try $0.testAVIFContainerTransforms() }),
+            ("testDisplayBitmapIsBounded", { try $0.testDisplayBitmapIsBounded() }),
+            ("testPremultipliedAlpha", { try $0.testPremultipliedAlpha() }),
+            ("testAllEightJPEGOrientations", { try $0.testAllEightJPEGOrientations() }),
+            ("testCorruptAndTruncatedFilesFail", { try $0.testCorruptAndTruncatedFilesFail() }),
+            ("testOversizedEncodedFileIsRejectedBeforeRead", { try $0.testOversizedEncodedFileIsRejectedBeforeRead() }),
+            ("testNaturalFolderOrderFilteringAndBounds", { try $0.testNaturalFolderOrderFilteringAndBounds() }),
+            ("testMissingAndUnsupportedFiles", { try $0.testMissingAndUnsupportedFiles() })
+        ]
+        var failures = 0
+        for (name, check) in checks {
+            do { try check(ViewerCoreTests()); print("PASS \(name)") }
+            catch { failures += 1; print("FAIL \(name): \(error)") }
+        }
+        print("\(checks.count - failures)/\(checks.count) checks passed")
+        if failures > 0 { exit(1) }
+    }
+}
