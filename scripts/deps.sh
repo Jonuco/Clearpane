@@ -25,7 +25,7 @@ fetch() {
     tar -xzf ".cache/downloads/$name.tar.gz" -C ".cache/src/$name" "${@:4}"
   fi
 }
-fetch aom-3.15.0 https://aomedia.googlesource.com/aom/+archive/refs/tags/v3.15.0.tar.gz 85841346313145f8a0426ea23cab6c452dc0865930a1f308f12cb0029cc24c48
+fetch libaom-3.15.0 https://storage.googleapis.com/aom-releases/libaom-3.15.0.tar.gz ea08c38ecc078bc85bb1b691020e52b06250f1a81fe7ca5b624629225081af96 --strip-components=1
 fetch libwebp-1.6.0 https://codeload.github.com/webmproject/libwebp/tar.gz/refs/tags/v1.6.0 93a852c2b3efafee3723efd4636de855b46f9fe1efddd607e1f42f60fc8f2136 --strip-components=1
 fetch libavif-1.4.2 https://codeload.github.com/AOMediaCodec/libavif/tar.gz/refs/tags/v1.4.2 2b645287340ba5a631d268b551dc2d72bd73ac33335962dd36dcdb6d8366921d --strip-components=1
 if [[ "$ARCH" == x86_64 ]]; then
@@ -35,7 +35,7 @@ fi
 COMMON=(-DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="$ARCH" -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=OFF)
 JOBS=${JOBS:-4}
 # CPU SIMD is independent of the GPU. Runtime dispatch keeps old Intel CPUs supported.
-"$CMAKE" -S .cache/src/aom-3.15.0 -B ".cache/build-$ARCH/aom-simd-3.15.0" "${COMMON[@]}" -DAOM_TARGET_CPU="$ARCH" -DCONFIG_AV1_ENCODER=0 -DCONFIG_PIC=1 -DCONFIG_RUNTIME_CPU_DETECT=1 -DENABLE_NASM=ON -DCMAKE_ASM_NASM_COMPILER="$ROOT/.tools/nasm/bin/nasm" -DENABLE_APPS=0 -DENABLE_DOCS=0 -DENABLE_EXAMPLES=0 -DENABLE_TESTS=0 -DENABLE_TOOLS=0 -DENABLE_TESTDATA=0
+"$CMAKE" -S .cache/src/libaom-3.15.0 -B ".cache/build-$ARCH/aom-simd-3.15.0" "${COMMON[@]}" -DAOM_TARGET_CPU="$ARCH" -DCONFIG_AV1_ENCODER=0 -DCONFIG_PIC=1 -DCONFIG_RUNTIME_CPU_DETECT=1 -DENABLE_NASM=ON -DCMAKE_ASM_NASM_COMPILER="$ROOT/.tools/nasm/bin/nasm" -DENABLE_APPS=0 -DENABLE_DOCS=0 -DENABLE_EXAMPLES=0 -DENABLE_TESTS=0 -DENABLE_TOOLS=0 -DENABLE_TESTDATA=0
 "$CMAKE" --build ".cache/build-$ARCH/aom-simd-3.15.0" -j "$JOBS"
 "$CMAKE" --install ".cache/build-$ARCH/aom-simd-3.15.0"
 "$CMAKE" -S .cache/src/libwebp-1.6.0 -B ".cache/build-$ARCH/webp-simd-1.6.0" "${COMMON[@]}" -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF -DWEBP_BUILD_DWEBP=OFF -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF -DWEBP_BUILD_LIBWEBPMUX=OFF -DWEBP_BUILD_LIBWEBPDEMUX=OFF
@@ -47,12 +47,12 @@ cp .cache/src/libwebp-1.6.0/src/webp/*.h "$PREFIX/include/webp/"
 "$CMAKE" --build ".cache/build-$ARCH/avif-simd-1.4.2" -j "$JOBS"
 "$CMAKE" --install ".cache/build-$ARCH/avif-simd-1.4.2"
 mkdir -p "$PREFIX/licenses"
-cp .cache/src/aom-3.15.0/LICENSE "$PREFIX/licenses/aom-LICENSE"
-cp .cache/src/aom-3.15.0/PATENTS "$PREFIX/licenses/aom-PATENTS"
+cp .cache/src/libaom-3.15.0/LICENSE "$PREFIX/licenses/aom-LICENSE"
+cp .cache/src/libaom-3.15.0/PATENTS "$PREFIX/licenses/aom-PATENTS"
 cp .cache/src/libwebp-1.6.0/COPYING "$PREFIX/licenses/webp-COPYING"
 cp .cache/src/libwebp-1.6.0/PATENTS "$PREFIX/licenses/webp-PATENTS"
 cp .cache/src/libavif-1.4.2/LICENSE "$PREFIX/licenses/avif-LICENSE"
 for NOTICE in libyuv x86inc vector fastfeat; do
-  cp ".cache/src/aom-3.15.0/third_party/$NOTICE/LICENSE" "$PREFIX/licenses/aom-$NOTICE-LICENSE"
+  cp ".cache/src/libaom-3.15.0/third_party/$NOTICE/LICENSE" "$PREFIX/licenses/aom-$NOTICE-LICENSE"
 done
 touch "$PREFIX/.complete-v3"

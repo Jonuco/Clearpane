@@ -14,10 +14,10 @@ jobs:
   macos:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Cache downloaded codec archives
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: .cache
           key: deps-cache-v3-${{ hashFiles('scripts/deps.sh', 'scripts/nasm.sh') }}
@@ -34,7 +34,7 @@ jobs:
       - name: Package Universal ZIP
         run: ditto -c -k --keepParent dist/Clearpane.app dist/Clearpane-universal.zip
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: Clearpane-universal
           path: dist/Clearpane-universal.zip
