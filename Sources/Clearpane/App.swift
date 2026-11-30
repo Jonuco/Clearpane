@@ -1,4 +1,5 @@
 import AppKit
+import ViewerCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -7,6 +8,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let viewer = ViewerController()
         self.viewer = viewer
+        ViewerSettings.shared.onLanguageChanged = { [weak self, weak viewer] in
+            guard let self, let viewer else { return }
+            self.buildMenu(viewer)
+            viewer.applyLocalization()
+        }
         buildMenu(viewer)
         viewer.showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -26,26 +32,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func buildMenu(_ viewer: ViewerController) {
         let main = NSMenu()
         let appItem = NSMenuItem(); let appMenu = NSMenu(title: "Clearpane")
-        appMenu.addItem(withTitle: "About Clearpane", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: L10n.string(.menuAbout), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        let settings = appMenu.addItem(withTitle: "Settings…", action: #selector(ViewerController.openSettings), keyEquivalent: ",")
+        let settings = appMenu.addItem(withTitle: L10n.string(.menuSettings), action: #selector(ViewerController.openSettings), keyEquivalent: ",")
         settings.target = viewer
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit Clearpane", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: L10n.string(.menuQuit), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu; main.addItem(appItem)
-        let fileItem = NSMenuItem(); let file = NSMenu(title: "File")
-        let open = file.addItem(withTitle: "Open Photo…", action: #selector(ViewerController.openPanel), keyEquivalent: "o"); open.target = viewer
-        file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let fileItem = NSMenuItem(); let file = NSMenu(title: L10n.string(.menuFile))
+        let open = file.addItem(withTitle: L10n.string(.menuOpenPhoto), action: #selector(ViewerController.openPanel), keyEquivalent: "o"); open.target = viewer
+        file.addItem(withTitle: L10n.string(.menuCloseWindow), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         fileItem.submenu = file; main.addItem(fileItem)
-        let viewItem = NSMenuItem(); let view = NSMenu(title: "View")
-        let zoomIn = view.addItem(withTitle: "Zoom In", action: #selector(ViewerController.zoomIn), keyEquivalent: "+"); zoomIn.target = viewer
-        let zoomOut = view.addItem(withTitle: "Zoom Out", action: #selector(ViewerController.zoomOut), keyEquivalent: "-"); zoomOut.target = viewer
-        let fit = view.addItem(withTitle: "Fit to Window", action: #selector(ViewerController.resetZoom), keyEquivalent: "0"); fit.target = viewer
-        let actual = view.addItem(withTitle: "Actual Size (100%)", action: #selector(ViewerController.zoomActualSize), keyEquivalent: "1"); actual.target = viewer
-        let defZoom = view.addItem(withTitle: "Default Zoom", action: #selector(ViewerController.zoomDefaultLevel), keyEquivalent: "2"); defZoom.target = viewer
+        let viewItem = NSMenuItem(); let view = NSMenu(title: L10n.string(.menuView))
+        let zoomIn = view.addItem(withTitle: L10n.string(.menuZoomIn), action: #selector(ViewerController.zoomIn), keyEquivalent: "+"); zoomIn.target = viewer
+        let zoomOut = view.addItem(withTitle: L10n.string(.menuZoomOut), action: #selector(ViewerController.zoomOut), keyEquivalent: "-"); zoomOut.target = viewer
+        let fit = view.addItem(withTitle: L10n.string(.menuFitToWindow), action: #selector(ViewerController.resetZoom), keyEquivalent: "0"); fit.target = viewer
+        let actual = view.addItem(withTitle: L10n.string(.menuActualSize), action: #selector(ViewerController.zoomActualSize), keyEquivalent: "1"); actual.target = viewer
+        let defZoom = view.addItem(withTitle: L10n.string(.menuDefaultZoom), action: #selector(ViewerController.zoomDefaultLevel), keyEquivalent: "2"); defZoom.target = viewer
         view.addItem(.separator())
-        let fade = view.addItem(withTitle: "Toggle Fade", action: #selector(ViewerController.toggleFade), keyEquivalent: "d"); fade.target = viewer
-        let full = view.addItem(withTitle: "Toggle Full Screen", action: #selector(ViewerController.toggleFullScreen), keyEquivalent: "f")
+        let fade = view.addItem(withTitle: L10n.string(.menuToggleFade), action: #selector(ViewerController.toggleFade), keyEquivalent: "d"); fade.target = viewer
+        let full = view.addItem(withTitle: L10n.string(.menuToggleFullScreen), action: #selector(ViewerController.toggleFullScreen), keyEquivalent: "f")
         full.keyEquivalentModifierMask = [.control, .command]; full.target = viewer
         viewItem.submenu = view; main.addItem(viewItem)
         NSApp.mainMenu = main

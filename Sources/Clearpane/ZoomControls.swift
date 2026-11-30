@@ -1,4 +1,5 @@
 import AppKit
+import ViewerCore
 
 @MainActor
 final class ZoomOverlayView: NSVisualEffectView {
@@ -27,19 +28,19 @@ final class ZoomOverlayView: NSVisualEffectView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is unsupported") }
 
     private func buildUI() {
-        configureIconButton(zoomOutButton, symbol: "minus", title: "Zoom Out (⌘-)", action: #selector(handleZoomOut))
-        configureIconButton(zoomInButton, symbol: "plus", title: "Zoom In (⌘+)", action: #selector(handleZoomIn))
+        configureIconButton(zoomOutButton, symbol: "minus", title: L10n.string(.zoomOutTooltip), action: #selector(handleZoomOut))
+        configureIconButton(zoomInButton, symbol: "plus", title: L10n.string(.zoomInTooltip), action: #selector(handleZoomIn))
 
         percentLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         percentLabel.textColor = .labelColor
         percentLabel.alignment = .center
         percentLabel.setContentHuggingPriority(.required, for: .horizontal)
 
-        fitButton.title = "Fit"
+        fitButton.title = L10n.string(.zoomFitButton)
         fitButton.bezelStyle = .inline
         fitButton.isBordered = true
         fitButton.font = .systemFont(ofSize: 11, weight: .medium)
-        fitButton.toolTip = "Fit to Window (⌘0 / Esc)"
+        fitButton.toolTip = L10n.string(.zoomFitTooltip)
         fitButton.target = self
         fitButton.action = #selector(handleResetZoom)
 
@@ -74,6 +75,17 @@ final class ZoomOverlayView: NSVisualEffectView {
         button.action = action
     }
 
+    func applyLocalization() {
+        let outTitle = L10n.string(.zoomOutTooltip)
+        zoomOutButton.toolTip = outTitle
+        zoomOutButton.setAccessibilityLabel(outTitle)
+        let inTitle = L10n.string(.zoomInTooltip)
+        zoomInButton.toolTip = inTitle
+        zoomInButton.setAccessibilityLabel(inTitle)
+        fitButton.title = L10n.string(.zoomFitButton)
+        fitButton.toolTip = L10n.string(.zoomFitTooltip)
+    }
+
     func update(zoomScale: CGFloat, canZoomOut: Bool, canZoomIn: Bool) {
         let pct = Int((zoomScale * 100).rounded())
         percentLabel.stringValue = "\(pct)%"
@@ -103,10 +115,14 @@ final class MinimapView: NSView {
         layer?.backgroundColor = NSColor.black.withAlphaComponent(0.76).cgColor
         layer?.borderWidth = 1
         layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
-        toolTip = "Drag to pan zoomed image"
+        applyLocalization()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is unsupported") }
+
+    func applyLocalization() {
+        toolTip = L10n.string(.minimapTooltip)
+    }
 
     func update(image: CGImage?, visibleRect: CGRect) {
         self.image = image

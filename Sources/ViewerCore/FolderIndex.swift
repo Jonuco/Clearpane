@@ -9,7 +9,7 @@ public struct FolderIndex: Sendable {
         let parent = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
         let selected = parent.appendingPathComponent(url.lastPathComponent)
         guard Self.extensions.contains(selected.pathExtension.lowercased()) else {
-            throw ViewerError.message("Unsupported format. Choose JPEG, PNG, WebP, AVIF, BMP, or TGA.")
+            throw ViewerError.localized(.errorUnsupportedFormat)
         }
         let siblings = try FileManager.default.contentsOfDirectory(
             at: selected.deletingLastPathComponent(), includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])
@@ -18,7 +18,7 @@ public struct FolderIndex: Sendable {
             (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
         }
         // Preserve explicitly opened hidden files, but do not browse other hidden files.
-        guard (try? selected.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { throw ViewerError.message("The selected file no longer exists.") }
+        guard (try? selected.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { throw ViewerError.localized(.errorFileMissing) }
         if !files.contains(where: { $0.path == selected.path }) { files.append(selected) }
         files.sort { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         self.files = files
@@ -30,5 +30,11 @@ public struct FolderIndex: Sendable {
 }
 public enum ViewerError: LocalizedError, Sendable {
     case message(String)
-    public var errorDescription: String? { if case .message(let text) = self { return text }; return nil }
+    case localized(L10n.Key)
+    public var errorDescription: String? {
+        switch self {
+        case .message(let text): return text
+        case .localized(let key): return L10n.string(key)
+        }
+    }
 }

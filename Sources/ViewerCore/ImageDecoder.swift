@@ -13,7 +13,7 @@ public enum ImageDecoder {
     public static func decode(_ url: URL, maximumDimension: Int? = 3200) throws -> DecodedImage {
         let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
         guard size > 0, size <= 128 * 1024 * 1024 else {
-            throw ViewerError.message("File is empty or exceeds 128 MiB.")
+            throw ViewerError.localized(.errorFileEmptyOrTooLarge)
         }
         let input = try Data(contentsOf: url, options: .mappedIfSafe)
         var raw = BIImage()
@@ -32,7 +32,7 @@ public enum ImageDecoder {
                 bytesPerRow: width * 4, space: color,
                 bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue).union(.byteOrder32Big),
                 provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else {
-            throw ViewerError.message("Cannot create the image bitmap.")
+            throw ViewerError.localized(.errorCannotCreateBitmap)
         }
         // Full resolution is requested only while inspecting detail; the same input limits apply.
         guard let maximumDimension else {
@@ -45,11 +45,11 @@ public enum ImageDecoder {
         guard let context = CGContext(data: nil, width: targetW, height: targetH, bitsPerComponent: 8,
             bytesPerRow: targetW * 4, space: color,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else {
-            throw ViewerError.message("Cannot allocate the display bitmap.")
+            throw ViewerError.localized(.errorCannotAllocateDisplayBitmap)
         }
         context.interpolationQuality = .high
         context.draw(image, in: CGRect(x: 0, y: 0, width: targetW, height: targetH))
-        guard let reduced = context.makeImage() else { throw ViewerError.message("Cannot resize the image.") }
+        guard let reduced = context.makeImage() else { throw ViewerError.localized(.errorCannotResizeImage) }
         return DecodedImage(image: reduced, originalWidth: width, originalHeight: height)
     }
 }

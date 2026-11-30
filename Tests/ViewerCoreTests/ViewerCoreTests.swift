@@ -224,6 +224,82 @@ struct ViewerCoreTests {
         try expectTrue(!viewport.isZoomed)
         try expectEqual(viewport.zoomScale, 1.0)
     }
+
+    func testAllLanguagesPresentAndAllPhrasesTranslated() throws {
+        try expectEqual(AppLanguage.allCases.map(\.code), ["EN", "DE", "FR", "ES", "PL", "LT", "NL", "UA"])
+        func placeholders(in text: String) -> [String] {
+            var found: [String] = []
+            var idx = text.startIndex
+            while idx < text.endIndex {
+                if text[idx] == "%" {
+                    let next = text.index(after: idx)
+                    if next < text.endIndex {
+                        let ch = text[next]
+                        if ch == "@" || ch == "d" {
+                            found.append("%\(ch)")
+                            idx = text.index(after: next)
+                            continue
+                        }
+                    }
+                }
+                idx = text.index(after: idx)
+            }
+            return found
+        }
+        guard let enTable = L10n.translationTable(for: .en) else {
+            throw CheckFailure(description: "Missing English translation table")
+        }
+        for language in AppLanguage.allCases {
+            guard let table = L10n.translationTable(for: language) else {
+                throw CheckFailure(description: "Missing translation table for \(language.code)")
+            }
+            for key in L10n.Key.allCases {
+                guard let value = table[key] else {
+                    throw CheckFailure(description: "Missing translation for \(language.code).\(key.rawValue)")
+                }
+                try expectTrue(!value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if language != .en, let enValue = enTable[key] {
+                    try expectEqual(placeholders(in: value), placeholders(in: enValue), "\(language.code).\(key.rawValue) placeholders")
+                    if value == enValue {
+                        throw CheckFailure(description: "Untranslated phrase \(language.code).\(key.rawValue): \(value)")
+                    }
+                }
+            }
+            for count in 1...10 {
+                let text = L10n.preloadPhotosCount(count, language: language)
+                try expectTrue(text.contains("\(count)"))
+            }
+        }
+    }
+
+    func testOSLanguageResolutionAndFallback() throws {
+        try expectEqual(AppLanguage.resolve(preferredLanguages: ["lt-LT", "en-US"]), .lt)
+        try expectEqual(AppLanguage.resolve(preferredLanguages: ["uk-UA"]), .ua)
+        try expectEqual(AppLanguage.resolve(preferredLanguages: ["ua-UA"]), .ua)
+        try expectEqual(AppLanguage.resolve(preferredLanguages: ["de_DE"]), .de)
+        try expectEqual(AppLanguage.resolve(preferredLanguages: ["fr-CA"]), .fr)
+        try expectEqual(AppLanguage.resolve(preferredLanguages: ["es-419"]), .es)
+        try expectEqual(AppLanguage.resolve(preferredLanguages: ["pl-PL"]), .pl)
+        try expectEqual(AppLanguage.resolve(preferredLanguages: ["nl-NL"]), .nl)
+        try expectEqual(AppLanguage.resolve(preferredLanguages: ["ja-JP", "ko-KR"]), .en)
+        try expectEqual(AppLanguage.resolve(preferredLanguages: ["ja-JP", "pl-PL", "en-US"]), .pl)
+        try expectEqual(AppLanguage.resolve(preferredLanguages: []), .en)
+        try expectEqual(AppLanguage.fromStoredCode(nil), nil)
+        try expectEqual(AppLanguage.fromStoredCode("system"), nil)
+        try expectEqual(AppLanguage.fromStoredCode("uk"), .ua)
+        try expectEqual(AppLanguage.fromStoredCode("lt"), .lt)
+
+        let previous = UserDefaults.standard.object(forKey: L10n.defaultsKey)
+        defer {
+            if let previous { UserDefaults.standard.set(previous, forKey: L10n.defaultsKey) }
+            else { UserDefaults.standard.removeObject(forKey: L10n.defaultsKey) }
+        }
+        UserDefaults.standard.set("lt", forKey: L10n.defaultsKey)
+        try expectEqual(L10n.currentLanguage, .lt)
+        try expectEqual(ViewerError.localized(.errorUnsupportedFormat).localizedDescription, L10n.string(.errorUnsupportedFormat, language: .lt))
+        UserDefaults.standard.set("system", forKey: L10n.defaultsKey)
+        try expectEqual(L10n.currentLanguage, AppLanguage.resolve())
+    }
 }
 
 @main
@@ -244,7 +320,9 @@ struct TestRunner {
             ("testPanningStopsAtEdgesAndCentersShortDimension", { try $0.testPanningStopsAtEdgesAndCentersShortDimension() }),
             ("testResizeAndScreenChangePreserveInspectedCenter", { try $0.testResizeAndScreenChangePreserveInspectedCenter() }),
             ("testMissingAndUnsupportedFiles", { try $0.testMissingAndUnsupportedFiles() }),
-            ("testCustomZoomScaleAndMinimapCentering", { try $0.testCustomZoomScaleAndMinimapCentering() })
+            ("testCustomZoomScaleAndMinimapCentering", { try $0.testCustomZoomScaleAndMinimapCentering() }),
+            ("testAllLanguagesPresentAndAllPhrasesTranslated", { try $0.testAllLanguagesPresentAndAllPhrasesTranslated() }),
+            ("testOSLanguageResolutionAndFallback", { try $0.testOSLanguageResolutionAndFallback() })
         ]
         var failures = 0
         for (name, check) in checks {

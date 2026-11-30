@@ -20,11 +20,14 @@ final class ViewerController: NSWindowController {
     private var preloadOperations: [URL: Operation] = [:]
     private var settingsController: SettingsWindowController?
     private var photoStatus = ""
-    private let status = NSTextField(labelWithString: "No photo selected")
+    private let status = NSTextField(labelWithString: L10n.string(.statusNoPhotoSelected))
     private let count = NSTextField(labelWithString: "—")
+    private var openButton: NSButton!
     private var previousButton: NSButton!
     private var nextButton: NSButton!
     private var fadeButton: NSButton!
+    private var fullScreenButton: NSButton!
+    private var settingsButton: NSButton!
     private let zoomOverlay = ZoomOverlayView(frame: .zero)
     private let minimap = MinimapView(frame: .zero)
     private var fadeEnabled: Bool {
@@ -66,14 +69,14 @@ final class ViewerController: NSWindowController {
     }
     private func buildContent() {
         guard let content = window?.contentView else { return }
-        let open = button("folder", "Open photo (⌘O)", #selector(openPanel))
-        previousButton = button("chevron.left", "Previous photo (←)", #selector(previousPhoto))
-        nextButton = button("chevron.right", "Next photo (→)", #selector(nextPhoto))
-        fadeButton = button("circle.lefthalf.filled", "Toggle fade transition (⌘D)", #selector(toggleFade))
+        openButton = button("folder", L10n.string(.toolbarOpenPhotoTooltip), #selector(openPanel))
+        previousButton = button("chevron.left", L10n.string(.toolbarPreviousPhotoTooltip), #selector(previousPhoto))
+        nextButton = button("chevron.right", L10n.string(.toolbarNextPhotoTooltip), #selector(nextPhoto))
+        fadeButton = button("circle.lefthalf.filled", L10n.string(.toolbarToggleFadeTooltip), #selector(toggleFade))
         fadeButton.setButtonType(.toggle)
         fadeButton.state = fadeEnabled ? .on : .off
-        let full = button("arrow.up.left.and.arrow.down.right", "Full screen (⌃⌘F / double click)", #selector(toggleFullScreen))
-        let settings = button("gearshape", "Settings (⌘,)", #selector(openSettings))
+        fullScreenButton = button("arrow.up.left.and.arrow.down.right", L10n.string(.toolbarFullScreenTooltip), #selector(toggleFullScreen))
+        settingsButton = button("gearshape", L10n.string(.toolbarSettingsTooltip), #selector(openSettings))
         status.font = .systemFont(ofSize: 11)
         status.textColor = .secondaryLabelColor
         status.lineBreakMode = .byTruncatingMiddle
@@ -81,7 +84,7 @@ final class ViewerController: NSWindowController {
         count.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         count.textColor = .secondaryLabelColor
         count.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let bar = NSStackView(views: [open, previousButton, nextButton, count, status, fadeButton, full, settings])
+        let bar = NSStackView(views: [openButton, previousButton, nextButton, count, status, fadeButton, fullScreenButton, settingsButton])
         bar.orientation = .horizontal; bar.spacing = 10
         zoomOverlay.isHidden = true
         minimap.isHidden = true
@@ -105,7 +108,7 @@ final class ViewerController: NSWindowController {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
         panel.allowedContentTypes = FolderIndex.extensions.compactMap { UTType(filenameExtension: $0) }
-        panel.message = "Choose a photo. All supported photos in its folder will be available."
+        panel.message = L10n.string(.openPanelMessage)
         if let url = index?.current { panel.directoryURL = url.deletingLastPathComponent() }
         panel.beginSheetModal(for: window!) { [weak self] response in
             if response == .OK, let url = panel.url { self?.open(url) }
@@ -119,14 +122,14 @@ final class ViewerController: NSWindowController {
         preloadOperations.removeAll()
         preloadCache.removeAll()
         canvas.prepareForLoading()
-        index = nil; updateControls(); status.stringValue = "Reading folder…"
+        index = nil; updateControls(); status.stringValue = L10n.string(.statusReadingFolder)
         queue.addOperation { [weak self] in
             let result = Result { try FolderIndex(opening: url) }
             Task { @MainActor [weak self] in
                 guard let self, self.generation == request else { return }
                 switch result {
                 case .success(let folder): self.index = folder; self.load()
-                case .failure(let error): self.canvas.showError(error.localizedDescription); self.status.stringValue = "Cannot open folder"
+                case .failure(let error): self.canvas.showError(error.localizedDescription); self.status.stringValue = L10n.string(.statusCannotOpenFolder)
                 }
                 self.updateControls()
             }
@@ -154,7 +157,7 @@ final class ViewerController: NSWindowController {
             schedulePreload()
             return
         }
-        status.stringValue = "Loading \(url.lastPathComponent)…"
+        status.stringValue = L10n.format(.statusLoadingFileFormat, url.lastPathComponent)
         let op = BlockOperation { [weak self] in
             let result = autoreleasepool { Result { try ImageDecoder.decode(url) } }
             Task { @MainActor [weak self] in
@@ -165,7 +168,7 @@ final class ViewerController: NSWindowController {
                     self.schedulePreload()
                 case .failure(let error):
                     self.canvas.showError("\(url.lastPathComponent)\n\(error.localizedDescription)")
-                    self.status.stringValue = "Cannot decode \(url.lastPathComponent)"
+                    self.status.stringValue = L10n.format(.statusCannotDecodeFileFormat, url.lastPathComponent)
                 }
                 self.window?.makeFirstResponder(self.canvas)
             }
@@ -224,7 +227,8 @@ final class ViewerController: NSWindowController {
         minimap.isHidden = !zoomed || canvas.displayImage == nil
         if zoomed {
             let pct = Int((canvas.zoomScale * 100).rounded())
-            status.stringValue = photoStatus + (detailOperation != nil ? "  ·  \(pct)% — loading detail…" : "  ·  \(pct)%")
+            let suffix = detailOperation != nil ? L10n.format(.statusDetailLoadingSuffixFormat, pct) : "\(pct)%"
+            status.stringValue = photoStatus + "  ·  " + suffix
             zoomOverlay.update(zoomScale: canvas.zoomScale, canZoomOut: canvas.canZoomOut, canZoomIn: canvas.canZoomIn)
             minimap.update(image: canvas.displayImage, visibleRect: canvas.normalizedVisibleRect)
         } else {
@@ -250,11 +254,11 @@ final class ViewerController: NSWindowController {
                         self.updateZoomUI()
                     } else {
                         self.canvas.resetZoom()
-                        self.status.stringValue = "Photo changed — reopen it to inspect detail"
+                        self.status.stringValue = L10n.string(.statusPhotoChangedDetailError)
                     }
                 case .failure(let error):
                     self.canvas.resetZoom()
-                    self.status.stringValue = "Cannot load detail: \(error.localizedDescription)"
+                    self.status.stringValue = L10n.format(.statusCannotLoadDetailFormat, error.localizedDescription)
                 }
             }
         }
@@ -280,6 +284,30 @@ final class ViewerController: NSWindowController {
             settingsController = SettingsWindowController()
         }
         settingsController?.showSettings()
+    }
+    func applyLocalization() {
+        let buttonMappings: [(NSButton, L10n.Key)] = [
+            (openButton, .toolbarOpenPhotoTooltip),
+            (previousButton, .toolbarPreviousPhotoTooltip),
+            (nextButton, .toolbarNextPhotoTooltip),
+            (fadeButton, .toolbarToggleFadeTooltip),
+            (fullScreenButton, .toolbarFullScreenTooltip),
+            (settingsButton, .toolbarSettingsTooltip),
+        ]
+        for (btn, key) in buttonMappings {
+            let title = L10n.string(key)
+            btn.toolTip = title
+            btn.setAccessibilityLabel(title)
+        }
+        if index == nil && photoStatus.isEmpty {
+            status.stringValue = L10n.string(.statusNoPhotoSelected)
+        } else {
+            updateZoomUI()
+        }
+        canvas.applyLocalization()
+        zoomOverlay.applyLocalization()
+        minimap.applyLocalization()
+        settingsController?.applyLocalization()
     }
     @objc func zoomIn() { canvas.zoomIn() }
     @objc func zoomOut() { canvas.zoomOut() }

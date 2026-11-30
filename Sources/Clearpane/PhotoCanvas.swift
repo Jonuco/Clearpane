@@ -28,19 +28,27 @@ final class PhotoCanvas: NSView {
     private var started: TimeInterval = 0
     private var progress: CGFloat = 1
     private let duration: TimeInterval = 0.22
-    private var message = "Open a photo to explore its folder\nJPEG · PNG · WebP · AVIF"
+    private var showingError = false
+    private var message = L10n.string(.canvasEmptyMessage)
     override var acceptsFirstResponder: Bool { true }
     override var isOpaque: Bool { true }
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = false
         registerForDraggedTypes([.fileURL])
-        setAccessibilityLabel("Photo viewer")
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
-        toolTip = "Click: 100% / fit · Drag when zoomed: pan · Esc: fit · Double click: full screen"
+        applyLocalization()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is unsupported") }
+    func applyLocalization() {
+        setAccessibilityLabel(L10n.string(.canvasAccessibilityLabel))
+        toolTip = L10n.string(.canvasTooltip)
+        if current == nil && !showingError {
+            message = L10n.string(.canvasEmptyMessage)
+            needsDisplay = true
+        }
+    }
     func prepareForLoading() {
         loading = true
         resetZoom()
@@ -113,6 +121,7 @@ final class PhotoCanvas: NSView {
         stopAnimation()
         previous = fade ? current : nil
         current = image
+        showingError = false
         message = ""
         progress = previous == nil ? 1 : 0
         if previous != nil {
@@ -138,7 +147,7 @@ final class PhotoCanvas: NSView {
     }
     func showError(_ text: String) {
         resetZoom(); loading = false
-        stopAnimation(); current = nil; message = text
+        stopAnimation(); current = nil; showingError = true; message = text
         needsDisplay = true
     }
     override func draw(_ dirtyRect: NSRect) {

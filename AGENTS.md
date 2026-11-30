@@ -44,6 +44,13 @@ Keep README limitations and third-party notices accurate when updating codecs.
 Never overwrite user files, change default file associations, or publish a remote
 repository as part of a routine build.
 
+## Localization
+
+- Supported languages: `EN`, `DE`, `FR`, `ES`, `PL`, `LT`, `NL`, `UA` (`AppLanguage` in `Sources/ViewerCore/Localization.swift`).
+- Default language follows OS `Locale.preferredLanguages` and falls back to `EN` if unsupported; users can override the language in Settings.
+- Every user-facing string (UI labels, menus, tooltips, accessibility labels, status messages, and Swift `ViewerError` messages) MUST be defined in `L10n.Key` and translated into all 8 supported languages.
+- When adding or modifying any user-facing phrase, agents MUST translate it into all 8 languages in `Sources/ViewerCore/Localization.swift` and verify completeness via `make test`.
+
 ## Required verification
 
 1. `make test` (standalone Swift checks; no XCTest/Testing dependency): real JPEG, PNG, AVIF, WebP, orientation, alpha, corruption,

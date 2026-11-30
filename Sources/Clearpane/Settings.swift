@@ -1,4 +1,5 @@
 import AppKit
+import ViewerCore
 
 @MainActor
 final class ViewerSettings {
@@ -21,6 +22,19 @@ final class ViewerSettings {
     ]
 
     var onSettingsChanged: (() -> Void)?
+    var onLanguageChanged: (() -> Void)?
+
+    var languageOverride: AppLanguage? {
+        get { AppLanguage.fromStoredCode(UserDefaults.standard.string(forKey: L10n.defaultsKey)) }
+        set {
+            if let newValue {
+                UserDefaults.standard.set(newValue.rawValue, forKey: L10n.defaultsKey)
+            } else {
+                UserDefaults.standard.set("system", forKey: L10n.defaultsKey)
+            }
+            onLanguageChanged?()
+        }
+    }
 
     var preloadCount: Int {
         get {
@@ -53,22 +67,31 @@ final class ViewerSettings {
 
 @MainActor
 final class SettingsWindowController: NSWindowController {
+    private let languageLabel = NSTextField(labelWithString: "")
+    private let languagePopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let languageHint = NSTextField(labelWithString: "")
+
+    private let preloadLabel = NSTextField(labelWithString: "")
     private let preloadPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let preloadHint = NSTextField(labelWithString: "")
+
+    private let zoomLabel = NSTextField(labelWithString: "")
     private let zoomPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let zoomHint = NSTextField(labelWithString: "")
 
     init() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 420, height: 190),
+            contentRect: NSRect(x: 0, y: 0, width: 460, height: 275),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
         )
-        window.title = "Settings"
         window.appearance = NSAppearance(named: .darkAqua)
         window.backgroundColor = NSColor(calibratedWhite: 0.11, alpha: 1)
         window.isReleasedWhenClosed = false
         super.init(window: window)
         buildUI()
+        applyLocalization()
         syncFromSettings()
         window.center()
     }
@@ -76,33 +99,52 @@ final class SettingsWindowController: NSWindowController {
     required init?(coder: NSCoder) { fatalError("init(coder:) is unsupported") }
 
     func showSettings() {
+        applyLocalization()
         syncFromSettings()
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
     }
 
+    func applyLocalization() {
+        window?.title = L10n.string(.settingsTitle)
+
+        languageLabel.stringValue = L10n.string(.settingsLanguageLabel)
+        languageHint.stringValue = L10n.string(.settingsLanguageHint)
+        rebuildLanguageMenu()
+
+        preloadLabel.stringValue = L10n.string(.settingsPreloadLabel)
+        preloadHint.stringValue = L10n.string(.settingsPreloadHint)
+        rebuildPreloadMenu()
+
+        zoomLabel.stringValue = L10n.string(.settingsDefaultZoomLabel)
+        zoomHint.stringValue = L10n.string(.settingsDefaultZoomHint)
+
+        syncFromSettings()
+    }
+
     private func buildUI() {
         guard let content = window?.contentView else { return }
 
-        let preloadLabel = NSTextField(labelWithString: "Preload photos ahead:")
+        languageLabel.font = .systemFont(ofSize: 13)
+        languageLabel.alignment = .right
+        languagePopup.target = self
+        languagePopup.action = #selector(languageChanged)
+
+        languageHint.font = .systemFont(ofSize: 11)
+        languageHint.textColor = .secondaryLabelColor
+        languageHint.lineBreakMode = .byWordWrapping
+        languageHint.maximumNumberOfLines = 2
+
         preloadLabel.font = .systemFont(ofSize: 13)
         preloadLabel.alignment = .right
-
-        for count in ViewerSettings.preloadRange {
-            let title = count == 1 ? "1 photo" : "\(count) photos"
-            preloadPopup.addItem(withTitle: title)
-            preloadPopup.lastItem?.tag = count
-        }
         preloadPopup.target = self
         preloadPopup.action = #selector(preloadChanged)
 
-        let preloadHint = NSTextField(labelWithString: "Preloads upcoming photos in the folder for faster switching (1–10).")
         preloadHint.font = .systemFont(ofSize: 11)
         preloadHint.textColor = .secondaryLabelColor
         preloadHint.lineBreakMode = .byWordWrapping
         preloadHint.maximumNumberOfLines = 2
 
-        let zoomLabel = NSTextField(labelWithString: "Default zoom level:")
         zoomLabel.font = .systemFont(ofSize: 13)
         zoomLabel.alignment = .right
 
@@ -113,13 +155,14 @@ final class SettingsWindowController: NSWindowController {
         zoomPopup.target = self
         zoomPopup.action = #selector(defaultZoomChanged)
 
-        let zoomHint = NSTextField(labelWithString: "Target zoom used when clicking a photo to inspect detail.")
         zoomHint.font = .systemFont(ofSize: 11)
         zoomHint.textColor = .secondaryLabelColor
         zoomHint.lineBreakMode = .byWordWrapping
         zoomHint.maximumNumberOfLines = 2
 
         let grid = NSGridView(views: [
+            [languageLabel, languagePopup],
+            [NSView(), languageHint],
             [preloadLabel, preloadPopup],
             [NSView(), preloadHint],
             [zoomLabel, zoomPopup],
@@ -138,19 +181,56 @@ final class SettingsWindowController: NSWindowController {
             grid.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
             grid.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
             grid.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -20),
-            preloadPopup.widthAnchor.constraint(greaterThanOrEqualToConstant: 140),
-            zoomPopup.widthAnchor.constraint(greaterThanOrEqualToConstant: 140),
+            languagePopup.widthAnchor.constraint(greaterThanOrEqualToConstant: 180),
+            preloadPopup.widthAnchor.constraint(greaterThanOrEqualToConstant: 180),
+            zoomPopup.widthAnchor.constraint(greaterThanOrEqualToConstant: 180),
         ])
+    }
+
+    private func rebuildLanguageMenu() {
+        languagePopup.removeAllItems()
+        let resolvedSystem = AppLanguage.resolve()
+        let systemTitle = L10n.format(.settingsLanguageSystemFormat, resolvedSystem.code)
+        languagePopup.addItem(withTitle: systemTitle)
+        languagePopup.lastItem?.representedObject = "system"
+
+        languagePopup.menu?.addItem(.separator())
+
+        for lang in AppLanguage.allCases {
+            languagePopup.addItem(withTitle: lang.displayName)
+            languagePopup.lastItem?.representedObject = lang.rawValue
+        }
+    }
+
+    private func rebuildPreloadMenu() {
+        preloadPopup.removeAllItems()
+        for count in ViewerSettings.preloadRange {
+            preloadPopup.addItem(withTitle: L10n.preloadPhotosCount(count))
+            preloadPopup.lastItem?.tag = count
+        }
     }
 
     private func syncFromSettings() {
         let settings = ViewerSettings.shared
+        let targetCode = settings.languageOverride?.rawValue ?? "system"
+        if let idx = languagePopup.itemArray.firstIndex(where: { ($0.representedObject as? String) == targetCode }) {
+            languagePopup.selectItem(at: idx)
+        } else {
+            languagePopup.selectItem(at: 0)
+        }
+
         preloadPopup.selectItem(withTag: settings.preloadCount)
         if let idx = ViewerSettings.zoomLevelOptions.firstIndex(where: { abs($0.scale - settings.defaultZoomScale) < 0.01 }) {
-            zoomPopup.selectItem(withTag: idx)
+            zoomPopup.selectItem(at: idx)
         } else {
             zoomPopup.selectItem(withTag: 0)
         }
+    }
+
+    @objc private func languageChanged() {
+        guard let item = languagePopup.selectedItem,
+              let code = item.representedObject as? String else { return }
+        ViewerSettings.shared.languageOverride = AppLanguage.fromStoredCode(code)
     }
 
     @objc private func preloadChanged() {
