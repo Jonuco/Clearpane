@@ -63,7 +63,7 @@ make clean                   # Remove .build* and dist (preserves .deps and .cac
 Output bundle: **`dist/Clearpane.app`**.
 
 > [!IMPORTANT]
-> Local builds are ad-hoc signed (`codesign --force --sign -`) and are **not** Developer ID signed or notarized. If you distribute builds outside your own machine without Developer ID signing, macOS Gatekeeper will require users to allow the app (e.g. via System Settings → Privacy & Security or `xattr -cr`).
+> Local builds are ad-hoc signed (`codesign --force --sign -`). Official GitHub release builds are Developer ID signed and notarized by Apple.
 
 ## Architecture & Limits
 
