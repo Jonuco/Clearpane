@@ -1,10 +1,10 @@
-# Contributing to Binoculars
+# Contributing to Clearpane
 
-Thank you for your interest in contributing to Binoculars!
+Thank you for your interest in contributing to Clearpane!
 
 ## Project Scope & Design Principles
 
-Binoculars is intentionally focused: a small, native Swift/AppKit still-photo viewer for macOS 15.0+ (Intel `x86_64` and Apple Silicon `arm64`) that decodes images strictly on the CPU using vendored/pinned open-source C codecs (`stb_image`, `libwebp`, `libavif`, `libaom`).
+Clearpane is intentionally focused: a small, native Swift/AppKit still-photo viewer for macOS 15.0+ (Intel `x86_64` and Apple Silicon `arm64`) that decodes images strictly on the CPU using vendored/pinned open-source C codecs (`stb_image`, `libwebp`, `libavif`, `libaom`).
 
 Before proposing or implementing changes, please read [AGENTS.md](AGENTS.md) for the full architectural contract, rendering constraints, and verification requirements. Key rules include:
 
@@ -27,7 +27,7 @@ Before proposing or implementing changes, please read [AGENTS.md](AGENTS.md) for
 make test                    # Run standalone Swift unit & decoder tests
 make debug                   # Build debug app for host architecture
 make build                   # Build release app for host architecture
-make run                     # Launch dist/Binoculars.app
+make run                     # Launch dist/Clearpane.app
 make run IMAGE="/path/to/photo.avif"
 make universal               # Build and verify universal (x86_64 + arm64) .app
 make verify                  # Inspect bundle, signature, deployment target, and links

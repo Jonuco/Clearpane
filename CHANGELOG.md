@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Renamed application and bundle from `Binoculars` to **Clearpane** (`dist/Clearpane.app`, bundle ID `lt.jonas.clearpane`).
+
 ### Added
+- Custom macOS Sequoia-style application icon (`Resources/AppIcon.icns`) following Apple Human Interface Guidelines.
 - Open-source repository documentation (`LICENSE`, `CONTRIBUTING.md`, `SECURITY.md`, English `README.md`), issue/PR templates, and automated GitHub release workflow.
 
 ## [0.1.0] - 2026-11-08

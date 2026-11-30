@@ -9,7 +9,7 @@ labels: bug
 A clear and concise description of what happened.
 
 ## Steps to Reproduce
-1. Open Binoculars
+1. Open Clearpane
 2. Load image / perform action ...
 3. See error
 
@@ -20,5 +20,5 @@ What you expected to happen.
 - **macOS version:** (e.g., macOS 15.8)
 - **Architecture:** (Apple Silicon `arm64` / Intel `x86_64`)
 - **OpenCore Legacy Patcher / legacy GPU:** (Yes / No)
-- **Binoculars version / commit:** (e.g., `0.1.0` or commit hash)
+- **Clearpane version / commit:** (e.g., `0.1.0` or commit hash)
 - **Image format & approximate dimensions:** (e.g., AVIF 6000x4000, JPEG, WebP)

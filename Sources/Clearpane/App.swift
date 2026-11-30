@@ -25,10 +25,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     private func buildMenu(_ viewer: ViewerController) {
         let main = NSMenu()
-        let appItem = NSMenuItem(); let appMenu = NSMenu(title: "Binoculars")
-        appMenu.addItem(withTitle: "About Binoculars", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        let appItem = NSMenuItem(); let appMenu = NSMenu(title: "Clearpane")
+        appMenu.addItem(withTitle: "About Clearpane", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit Binoculars", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Quit Clearpane", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu; main.addItem(appItem)
         let fileItem = NSMenuItem(); let file = NSMenu(title: "File")
         let open = file.addItem(withTitle: "Open Photo…", action: #selector(ViewerController.openPanel), keyEquivalent: "o"); open.target = viewer
@@ -43,7 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 @main
-struct BinocularsApp {
+struct ClearpaneApp {
     @MainActor static func main() {
         let app = NSApplication.shared
         let delegate = AppDelegate()

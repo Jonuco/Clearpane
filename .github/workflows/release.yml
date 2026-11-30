@@ -46,8 +46,8 @@ jobs:
       - name: Package release archive and checksums
         run: |
           VERSION="${{ steps.version.outputs.version }}"
-          ARCHIVE="Binoculars-${VERSION}-macos-universal.zip"
-          ditto -c -k --keepParent dist/Binoculars.app "dist/${ARCHIVE}"
+          ARCHIVE="Clearpane-${VERSION}-macos-universal.zip"
+          ditto -c -k --keepParent dist/Clearpane.app "dist/${ARCHIVE}"
           (cd dist && shasum -a 256 "${ARCHIVE}" > SHA256SUMS.txt)
           echo "archive=dist/${ARCHIVE}" >> "$GITHUB_OUTPUT"
 
@@ -55,8 +55,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
-          name: Binoculars ${{ steps.version.outputs.tag }}
+          name: Clearpane ${{ steps.version.outputs.tag }}
           generate_release_notes: true
           files: |
-            dist/Binoculars-${{ steps.version.outputs.version }}-macos-universal.zip
+            dist/Clearpane-${{ steps.version.outputs.version }}-macos-universal.zip
             dist/SHA256SUMS.txt

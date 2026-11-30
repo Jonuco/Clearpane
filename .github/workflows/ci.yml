@@ -32,9 +32,9 @@ jobs:
         run: make universal
 
       - name: Package Universal ZIP
-        run: ditto -c -k --keepParent dist/Binoculars.app dist/Binoculars-universal.zip
+        run: ditto -c -k --keepParent dist/Clearpane.app dist/Clearpane-universal.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Binoculars-universal
-          path: dist/Binoculars-universal.zip
+          name: Clearpane-universal
+          path: dist/Clearpane-universal.zip

@@ -1,4 +1,4 @@
-# Binoculars
+# Clearpane
 
 A lightweight, native Swift/AppKit still-photo viewer for **macOS 15.0+** (including 15.8), built as a Universal binary for both **Intel (`x86_64`)** and **Apple Silicon (`arm64`)** Macs.
 
@@ -6,7 +6,7 @@ A lightweight, native Swift/AppKit still-photo viewer for **macOS 15.0+** (inclu
 
 Most macOS image viewers rely on Apple's `ImageIO` / `CGImageSource` / Quick Look / GPU-accelerated decoding pipelines. On older Intel Macs (including systems running OpenCore Legacy Patcher or affected by legacy GPU driver quirks), or when you simply want a minimal, predictable, zero-bloat viewer for inspecting still photos, system decoders can introduce unexpected driver issues, heavy background services, or opaque caching.
 
-**Binoculars** takes a focused, self-contained approach:
+**Clearpane** takes a focused, self-contained approach:
 
 - **100% CPU-side image decoding** using pinned, checksum-verified open-source C codecs (`stb_image` for JPEG/PNG/BMP/TGA, `libwebp` for WebP, and `libavif` + `libaom` for AVIF).
 - **No `ImageIO`, `CGImageSource`, `NSImage(contentsOf:)`, Quick Look, Core Image, Metal, or VideoToolbox** in the decoding path.
@@ -14,13 +14,13 @@ Most macOS image viewers rely on Apple's `ImageIO` / `CGImageSource` / Quick Loo
 - **Pixel-accurate 100% inspection** where one source pixel maps to exactly one physical backing display pixel (including Retina and external monitors), decoded on demand and released immediately when zooming out or navigating.
 
 > [!NOTE]
-> While all image decoding and resizing happen on the CPU, macOS `WindowServer` still composites the application window on screen. Binoculars may help work around system decoder or GPU-decoding issues on legacy hardware, but it cannot guarantee a fix for every OpenCore Legacy Patcher or graphics driver issue.
+> While all image decoding and resizing happen on the CPU, macOS `WindowServer` still composites the application window on screen. Clearpane may help work around system decoder or GPU-decoding issues on legacy hardware, but it cannot guarantee a fix for every OpenCore Legacy Patcher or graphics driver issue.
 
 ## Features
 
 - **Supported Formats:** Static **JPEG** (`.jpg`, `.jpeg`, `.jfif`), **PNG** (`.png`), **WebP** (`.webp`), **AVIF** (`.avif`), plus **BMP** (`.bmp`) and **TGA** (`.tga`).
 - **Accurate Geometry:** Applies EXIF orientation (JPEG & WebP) and AVIF container transforms (crop, rotation, mirror) before display.
-- **Natural Folder Browsing:** Open one photo via `⌘O`, drag-and-drop, Finder **Open With → Binoculars**, or CLI; browse all supported images in the same folder in natural sort order (`photo2` before `photo10`).
+- **Natural Folder Browsing:** Open one photo via `⌘O`, drag-and-drop, Finder **Open With → Clearpane**, or CLI; browse all supported images in the same folder in natural sort order (`photo2` before `photo10`).
 - **Click-to-100% Detail Inspection:** Click anywhere on a photo to zoom to 100% anchored at the clicked pixel, drag to pan within image bounds, and click again (or press `Esc`) to return to fit-to-window.
 - **Optional Cross-Dissolve:** Toggle a 220 ms fade transition (`⌘D`, persisted in preferences). Automatically disabled when macOS **Reduce Motion** is enabled.
 - **Zero External Runtime Dependencies:** Universal `.app` bundle links only macOS system frameworks (`/System/Library/*`, `/usr/lib/*`)—no Homebrew or Swift runtime installation required on user machines.
@@ -52,15 +52,15 @@ Only the first build requires internet access to download pinned, SHA-256-verifi
 ```sh
 make build                   # Release .app for the host Mac architecture
 make debug                   # Debug .app for the host Mac architecture
-make run                     # Launch dist/Binoculars.app
+make run                     # Launch dist/Clearpane.app
 make run IMAGE="/path/to/photo.avif"
 make test                    # Run standalone decoder, transform, and viewport checks
-make universal               # Build and verify Universal (x86_64 + arm64) dist/Binoculars.app
+make universal               # Build and verify Universal (x86_64 + arm64) dist/Clearpane.app
 make verify                  # Inspect Info.plist, signature, deployment target, and links
 make clean                   # Remove .build* and dist (preserves .deps and .cache)
 ```
 
-Output bundle: **`dist/Binoculars.app`**.
+Output bundle: **`dist/Clearpane.app`**.
 
 > [!IMPORTANT]
 > Local builds are ad-hoc signed (`codesign --force --sign -`) and are **not** Developer ID signed or notarized. If you distribute builds outside your own machine without Developer ID signing, macOS Gatekeeper will require users to allow the app (e.g. via System Settings → Privacy & Security or `xattr -cr`).
@@ -68,11 +68,11 @@ Output bundle: **`dist/Binoculars.app`**.
 ## Architecture & Limits
 
 ```text
-Sources/Binoculars/       Main-actor AppKit UI, window, toolbar, and serial loading coordinator
+Sources/Clearpane/        Main-actor AppKit UI, window, toolbar, and serial loading coordinator
 Sources/ViewerCore/       Folder indexing, error handling, CPU bitmap preparation, viewport math
 Sources/CImageDecoder/    C boundary (RGBA8 premultiplied) and vendored stb_image.h
 Tests/ViewerCoreTests/    Standalone Swift test runner + real format & transform fixtures
-Resources/Info.plist      macOS app bundle & document type registration
+Resources/                macOS app bundle Info.plist and AppIcon.icns
 scripts/                  Pinned dependency builder, universal build, test, and bundle verification
 AGENTS.md                 Contributor & coding-agent architectural contract
 ```
@@ -86,7 +86,7 @@ AGENTS.md                 Contributor & coding-agent architectural contract
 
 ## Third-Party Code
 
-See [THIRD_PARTY.md](THIRD_PARTY.md) for exact pinned versions, SHA-256 checksums, and licenses of `stb_image`, `libwebp`, `libavif`, `libaom`, CMake, and NASM. All required third-party license and patent notices are bundled inside `Binoculars.app/Contents/Resources/Licenses/`.
+See [THIRD_PARTY.md](THIRD_PARTY.md) for exact pinned versions, SHA-256 checksums, and licenses of `stb_image`, `libwebp`, `libavif`, `libaom`, CMake, and NASM. All required third-party license and patent notices are bundled inside `Clearpane.app/Contents/Resources/Licenses/`.
 
 ## Contributing & Security
 
@@ -95,4 +95,4 @@ See [THIRD_PARTY.md](THIRD_PARTY.md) for exact pinned versions, SHA-256 checksum
 
 ## License
 
-Binoculars is released under the [MIT License](LICENSE).
+Clearpane is released under the [MIT License](LICENSE).

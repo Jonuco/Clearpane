@@ -1,4 +1,4 @@
-# Binoculars contributor instructions
+# Clearpane contributor instructions
 
 ## Product contract
 
@@ -34,9 +34,9 @@ click-to-100% detail inspection with bounded mouse panning.
 
 - ViewerCore: folder ordering, errors, CPU image preparation; independently tested.
 - CImageDecoder: C boundary; RGBA8 premultiplied pixels; free with bi_free.
-- Binoculars: main-actor AppKit UI and serial loading coordinator.
+- Clearpane: main-actor AppKit UI and serial loading coordinator.
 - scripts/deps.sh: pinned, checksum-verified static dependencies per architecture.
-- Package.swift reads BINOCULARS_ARCH for cross compilation; do not link Homebrew.
+- Package.swift reads CLEARPANE_ARCH (or BINOCULARS_ARCH) for cross compilation; do not link Homebrew.
 
 Do not add third-party Swift/UI frameworks or package managers without a concrete
 need. Do not broaden format, animation, HDR, or editing claims beyond tested code.

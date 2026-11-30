@@ -10,7 +10,7 @@ final class ViewerController: NSWindowController {
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 1
         queue.qualityOfService = .userInitiated
-        queue.name = "Binoculars.CPUDecoder"
+        queue.name = "Clearpane.CPUDecoder"
         return queue
     }()
     private var generation = 0
@@ -29,7 +29,7 @@ final class ViewerController: NSWindowController {
     init() {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 720),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "Binoculars"
+        window.title = "Clearpane"
         window.minSize = NSSize(width: 540, height: 360)
         window.backgroundColor = NSColor(calibratedWhite: 0.055, alpha: 1)
         window.appearance = NSAppearance(named: .darkAqua)
@@ -124,7 +124,7 @@ final class ViewerController: NSWindowController {
         canvas.prepareForLoading()
         updateControls()
         status.stringValue = "Loading \(url.lastPathComponent)…"
-        window?.title = "\(url.lastPathComponent) — Binoculars"
+        window?.title = "\(url.lastPathComponent) — Clearpane"
         window?.representedURL = url
         queue.addOperation { [weak self] in
             let result = autoreleasepool { Result { try ImageDecoder.decode(url) } }

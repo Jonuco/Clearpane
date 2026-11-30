@@ -2,11 +2,11 @@
 
 ## Supported Versions
 
-Binoculars targets **macOS 15.0 and later** (`x86_64` and `arm64`). Security fixes are applied to the latest release on the `main` branch.
+Clearpane targets **macOS 15.0 and later** (`x86_64` and `arm64`). Security fixes are applied to the latest release on the `main` branch.
 
 ## Built-in Safety Boundaries
 
-Because Binoculars decodes untrusted image files using C codecs (`stb_image`, `libwebp`, `libavif`, `libaom`), it enforces strict input and allocation limits:
+Because Clearpane decodes untrusted image files using C codecs (`stb_image`, `libwebp`, `libavif`, `libaom`), it enforces strict input and allocation limits:
 
 - Maximum input file size: **128 MiB**
 - Maximum decoded image area: **64 megapixels**

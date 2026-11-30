@@ -11,6 +11,6 @@ run:
 test:
 	./scripts/test.sh
 verify:
-	./scripts/verify-bundle.sh dist/Binoculars.app
+	./scripts/verify-bundle.sh dist/Clearpane.app
 clean:
 	rm -rf .build .build-arm64 .build-x86_64 dist
