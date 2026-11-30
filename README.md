@@ -1,112 +1,98 @@
 # Binoculars
 
-Lengva Swift / AppKit nuotraukų peržiūros programa Intel ir Apple Silicon Mac
-kompiuteriams. Minimalus macOS reikalavimas — **15.0**, taigi palaikoma ir **15.8**.
-Nenaudoja macOS nuotraukų dekoderių: JPEG/PNG iškoduoja `stb_image`, WebP —
-`libwebp`, AVIF — `libavif` su programiniu `libaom` AV1 dekoderiu.
+A lightweight, native Swift/AppKit still-photo viewer for **macOS 15.0+** (including 15.8), built as a Universal binary for both **Intel (`x86_64`)** and **Apple Silicon (`arm64`)** Macs.
 
-## Greita pradžia
+## Project Idea & Philosophy
 
-Reikia Xcode Command Line Tools su Swift 6+ ir `python3` arba CMake 3.22+.
-Jei įrankių nėra: `xcode-select --install`.
+Most macOS image viewers rely on Apple's `ImageIO` / `CGImageSource` / Quick Look / GPU-accelerated decoding pipelines. On older Intel Macs (including systems running OpenCore Legacy Patcher or affected by legacy GPU driver quirks), or when you simply want a minimal, predictable, zero-bloat viewer for inspecting still photos, system decoders can introduce unexpected driver issues, heavy background services, or opaque caching.
+
+**Binoculars** takes a focused, self-contained approach:
+
+- **100% CPU-side image decoding** using pinned, checksum-verified open-source C codecs (`stb_image` for JPEG/PNG/BMP/TGA, `libwebp` for WebP, and `libavif` + `libaom` for AVIF).
+- **No `ImageIO`, `CGImageSource`, `NSImage(contentsOf:)`, Quick Look, Core Image, Metal, or VideoToolbox** in the decoding path.
+- **Non-layer-backed AppKit rendering** (`NSView` + CoreGraphics bitmap contexts) with no continuous animation loop and no unbounded image cache.
+- **Pixel-accurate 100% inspection** where one source pixel maps to exactly one physical backing display pixel (including Retina and external monitors), decoded on demand and released immediately when zooming out or navigating.
+
+> [!NOTE]
+> While all image decoding and resizing happen on the CPU, macOS `WindowServer` still composites the application window on screen. Binoculars may help work around system decoder or GPU-decoding issues on legacy hardware, but it cannot guarantee a fix for every OpenCore Legacy Patcher or graphics driver issue.
+
+## Features
+
+- **Supported Formats:** Static **JPEG** (`.jpg`, `.jpeg`, `.jfif`), **PNG** (`.png`), **WebP** (`.webp`), **AVIF** (`.avif`), plus **BMP** (`.bmp`) and **TGA** (`.tga`).
+- **Accurate Geometry:** Applies EXIF orientation (JPEG & WebP) and AVIF container transforms (crop, rotation, mirror) before display.
+- **Natural Folder Browsing:** Open one photo via `⌘O`, drag-and-drop, Finder **Open With → Binoculars**, or CLI; browse all supported images in the same folder in natural sort order (`photo2` before `photo10`).
+- **Click-to-100% Detail Inspection:** Click anywhere on a photo to zoom to 100% anchored at the clicked pixel, drag to pan within image bounds, and click again (or press `Esc`) to return to fit-to-window.
+- **Optional Cross-Dissolve:** Toggle a 220 ms fade transition (`⌘D`, persisted in preferences). Automatically disabled when macOS **Reduce Motion** is enabled.
+- **Zero External Runtime Dependencies:** Universal `.app` bundle links only macOS system frameworks (`/System/Library/*`, `/usr/lib/*`)—no Homebrew or Swift runtime installation required on user machines.
+
+## Controls
+
+| Action | Shortcut / Gesture |
+| --- | --- |
+| Open photo | `⌘O` or toolbar folder button (or drag & drop) |
+| Previous / Next photo | `←` / `→` or toolbar arrows (`Space` advances forward) |
+| Zoom to 100% at cursor | Single click on photo |
+| Pan while zoomed | Click and drag |
+| Return to fit | Single click, `Esc`, or navigate to another photo |
+| Toggle Full Screen | `⌃⌘F`, double-click photo, or full-screen button (`Esc` exits after returning to fit) |
+| Toggle 220 ms fade | `⌘D` or toolbar half-circle button |
+
+## Building from Source
+
+### Prerequisites
+
+- **macOS 15.0+**
+- **Xcode Command Line Tools** with Swift 6+ (`xcode-select --install`)
+- **`python3`** or **CMake 3.22+**
+
+Only the first build requires internet access to download pinned, SHA-256-verified C codec sources (and local CMake/NASM into `.tools/` if not already installed). Subsequent builds use the local cache.
+
+### Commands
 
 ```sh
-make build                   # Release programa šio Mac architektūrai
-make run                     # Atidaryti programą
-make run IMAGE="/kelias/nuotrauka.avif"
-make test                    # Dekoderių ir aplanko navigacijos testai
-make universal               # Viena .app abiem: Intel + Apple Silicon
-make verify                  # Bundle, parašas ir dinaminės priklausomybės
+make build                   # Release .app for the host Mac architecture
+make debug                   # Debug .app for the host Mac architecture
+make run                     # Launch dist/Binoculars.app
+make run IMAGE="/path/to/photo.avif"
+make test                    # Run standalone decoder, transform, and viewport checks
+make universal               # Build and verify Universal (x86_64 + arm64) dist/Binoculars.app
+make verify                  # Inspect Info.plist, signature, deployment target, and links
+make clean                   # Remove .build* and dist (preserves .deps and .cache)
 ```
 
-Rezultatas: **`dist/Binoculars.app`**. Jį galima perkelti į Applications.
-Universal build turi abi architektūras viename faile; gavėjo kompiuteryje
-Homebrew, Swift ar kitos papildomos bibliotekos nereikalingos.
-Pirmasis build atsisiunčia patikrintų kontrolinių sumų C šaltinius ir, jei reikia,
-lokalų CMake bei NASM (Intel CPU SIMD kodui) į `.tools`; priklausomybių kompiliavimas gali užtrukti kelias minutes.
-Vėlesni build naudoja vietinį cache.
+Output bundle: **`dist/Binoculars.app`**.
 
-Jei keiti kodą: `make debug`, tada `make run`. `make run` paleidžia jau sukurtą
-programą, todėl po pakeitimų ją reikia iš naujo subuildinti ir uždaryti seną procesą.
-`make clean` pašalina programos build failus ir `dist`, tačiau išlaiko dekoderių cache.
+> [!IMPORTANT]
+> Local builds are ad-hoc signed (`codesign --force --sign -`) and are **not** Developer ID signed or notarized. If you distribute builds outside your own machine without Developer ID signing, macOS Gatekeeper will require users to allow the app (e.g. via System Settings → Privacy & Security or `xattr -cr`).
 
-## Naudojimas
-
-- `⌘O` arba aplanko mygtukas: pasirinkti vieną nuotrauką.
-- Finder → **Open With → Binoculars**, failo nutempimas į langą arba komanda viršuje.
-- Atidarius failą, programa surenka palaikomus to paties aplanko failus ir surikiuoja
-  natūralia tvarka: `photo2` prieš `photo10`.
-- `←` / `→` arba įrankių juostos rodyklės: ankstesnė / kita nuotrauka.
-  Tarpas taip pat pereina pirmyn. Aplanko galuose navigacija sustoja.
-- `⌃⌘F`, dvigubas paspaudimas ant nuotraukos arba viso ekrano mygtukas: full screen.
-  `Esc` grąžina iš viso ekrano, jei nuotrauka nėra priartinta.
-- Vienas paspaudimas ant nuotraukos: **100 %** ties paspausta detale.
-  Laikyk kairį pelės mygtuką ir tempk, kad pastumtum priartintą vaizdą.
-  Pakartotinis paspaudimas arba `Esc` grąžina visą nuotrauką. Navigacija į kitą
-  nuotrauką taip pat grąžina bendrą vaizdą.
-- 100 % reiškia vieną originalo pikselį vienam fiziniam ekrano pikseliui,
-  įskaitant Retina ir išorinius ekranus. Originali raiška užkraunama fone tik
-  priartinus; kol kraunama, rodoma padidinta peržiūra ir būsenos pranešimas.
-- `⌘D` arba pusiau užpildyto apskritimo mygtukas: 220 ms fade įjungimas / išjungimas.
-  Pasirinkimas išsaugomas. macOS Reduce Motion automatiškai išjungia fade.
-
-## CPU kelias ir ribos
-
-Failai iškoduojami vienoje foninėje eilėje. AV1 dekoderis naudoja CPU SIMD
-instrukcijas su procesoriaus galimybių patikra; senesniems Intel parenkamas
-palaikomas instrukcijų rinkinys. Nenaudojami ImageIO, Quick Look,
-Core Image, Metal ar VideoToolbox. CPU bitmap kontekstas sumažina dideles nuotraukas
-iki 3200 px ilgesnės kraštinės; atmintyje saugoma dabartinė peržiūra ir tik perėjimo
-metu — ankstesnė. Priartinus papildomai laikoma viena originalios raiškos
-nuotrauka; grįžus į bendrą vaizdą arba pakeitus failą ji atlaisvinama. Didelių
-originalų užkrovimas gali trumpam naudoti daugiau CPU ir atminties.
-Nuolatinio animacijos ciklo ar neriboto cache nėra.
-
-Sąsaja yra native AppKit, vaizdas piešiamas ne layer-backed NSView per CoreGraphics.
-Galutinį langą vis tiek komponuoja macOS WindowServer. Tai gali padėti apeiti
-sisteminio dekoderio / GPU kelią, bet nėra garantija, kad bus išspręstos visos
-OpenCore Legacy Patcher ar vaizdo tvarkyklių problemos. Patikrink paveiktame Mac;
-jei fade kelia problemų, išjunk jį su `⌘D`.
-
-Pirmoji versija skirta **statinėms JPEG, PNG, AVIF ir WebP nuotraukoms**;
-papildomai priima BMP ir TGA. HEIC, TIFF, RAW, GIF ir animacijų atkūrimas neįtraukti.
-Animuoti WebP / AVIF failai gali būti atmesti. JPEG ir WebP EXIF orientacija bei
-AVIF crop / rotation / mirror transformacijos taikomos prieš rodymą.
-Įdėtieji ICC profiliai ir HDR tone mapping kol kas nepalaikomi: peržiūra yra 8-bit
-SDR sRGB, todėl plataus spalvų diapazono / HDR nuotraukų spalvos gali skirtis.
-
-Failo riba — 128 MiB, iškoduoto vaizdo — 64 megapikseliai ir 32768 px kraštinė.
-Tai riboja atminties sąnaudas, bet labai didelių failų dekodavimo metu vis tiek gali
-prireikti šimtų MiB ar, didelių AVIF atveju, daugiau nei 1 GiB. Sugadinti failai parodo klaidą; rodyklėmis galima eiti toliau.
-Aplanko sąrašas yra momentinė kopija: pridėjus failų, atidaryk nuotrauką dar kartą.
-
-## Darbo aplinka
+## Architecture & Limits
 
 ```text
-Sources/Binoculars/       AppKit langas, toolbar, failų atidarymas ir navigacija
-Sources/ViewerCore/       Testuojama aplanko ir vaizdo paruošimo logika
-Sources/CImageDecoder/    CPU dekoderių C jungtis ir vendored stb_image
-Tests/ViewerCoreTests/    Testai ir maži tikri formatų pavyzdžiai
-Resources/Info.plist      macOS app / dokumentų registracija
-scripts/                 Priklausomybės, build, run, test, bundle patikra
-AGENTS.md                Programavimo ir patikrinimo taisyklės agentams
+Sources/Binoculars/       Main-actor AppKit UI, window, toolbar, and serial loading coordinator
+Sources/ViewerCore/       Folder indexing, error handling, CPU bitmap preparation, viewport math
+Sources/CImageDecoder/    C boundary (RGBA8 premultiplied) and vendored stb_image.h
+Tests/ViewerCoreTests/    Standalone Swift test runner + real format & transform fixtures
+Resources/Info.plist      macOS app bundle & document type registration
+scripts/                  Pinned dependency builder, universal build, test, and bundle verification
+AGENTS.md                 Contributor & coding-agent architectural contract
 ```
 
-Projektas naudoja Swift Package Manager; nėra būtino Xcode projekto. Galima
-atidaryti `Package.swift` Xcode (pirmiausia `./scripts/deps.sh`). Git saugomas tik
-programos kodas, testai ir fiksuotų versijų priklausomybių instrukcijos.
-`AGENTS.md` yra standartinis agentų instrukcijų failas (macOS įprastai nėra jautri
-failų pavadinimų raidžių dydžiui).
+### Current Scope & Limitations
 
-Build yra pasirašomas vietiniu ad-hoc parašu. Jis neturi Developer ID ir nėra
-notarizuotas; platinimui reikės atskiro pasirašymo / notarizavimo proceso.
-Licencijos ir dekoderių versijos: [THIRD_PARTY.md](THIRD_PARTY.md).
-Testai vykdomi atskiru mažu Swift testų runneriu, todėl jiems nereikia Xcode
-XCTest ar Swift Testing modulių. `make test` grąžina klaidos kodą, jei bent vienas
-patikrinimas nepraeina.
+- **Still images only:** HEIC, TIFF, RAW, GIF, and animated WebP/AVIF playback are out of scope (animated WebP/AVIF files may be rejected).
+- **Color space:** Preview output is 8-bit SDR sRGB. Embedded ICC profiles and HDR tone mapping are not supported yet, so wide-gamut or HDR photos may look different.
+- **Safety limits:** Maximum file size is **128 MiB**, maximum decoded area is **64 megapixels**, and maximum single dimension is **32,768 px**. Decoding very large images (especially AVIF) can still temporarily use several hundred MiB to over 1 GiB of RAM.
+- **Folder snapshot:** The folder file list is captured when opening a file; reopen a file to pick up newly added files.
 
-Rankinio tikrinimo scenarijai: [docs/MANUAL_TESTS.md](docs/MANUAL_TESTS.md).
+## Third-Party Code
 
-Jei Apple Command Line Tools atnaujinimas paliko dvi `SwiftBridging` modulio
-kopijas, build scenarijai tai aptinka ir pritaiko vietinį kompiliatoriaus VFS
-overlay `.cache/toolchain`. Sisteminiai Apple įrankių failai nekeičiami.
+See [THIRD_PARTY.md](THIRD_PARTY.md) for exact pinned versions, SHA-256 checksums, and licenses of `stb_image`, `libwebp`, `libavif`, `libaom`, CMake, and NASM. All required third-party license and patent notices are bundled inside `Binoculars.app/Contents/Resources/Licenses/`.
+
+## Contributing & Security
+
+- Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) before opening a pull request.
+- To report a security issue or crash on a malformed image, please see [SECURITY.md](SECURITY.md).
+
+## License
+
+Binoculars is released under the [MIT License](LICENSE).

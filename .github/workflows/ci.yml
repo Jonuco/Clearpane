@@ -1,16 +1,39 @@
 name: Build and test
-on: [push, pull_request, workflow_dispatch]
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   macos:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+
+      - name: Cache downloaded codec archives
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: deps-cache-v3-${{ hashFiles('scripts/deps.sh', 'scripts/nasm.sh') }}
+
       - name: Test native architecture
         run: make test
-      - name: Build both architectures and verify bundle
+
+      - name: Run AddressSanitizer tests
+        run: ./scripts/test.sh --sanitize=address
+
+      - name: Build Universal app (x86_64 + arm64) and verify bundle
         run: make universal
-      - name: Preserve app permissions in ZIP
+
+      - name: Package Universal ZIP
         run: ditto -c -k --keepParent dist/Binoculars.app dist/Binoculars-universal.zip
+
       - uses: actions/upload-artifact@v4
         with:
           name: Binoculars-universal
