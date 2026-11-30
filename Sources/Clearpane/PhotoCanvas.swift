@@ -7,7 +7,15 @@ final class PhotoCanvas: NSView {
     var onNavigate: ((Int) -> Void)?
     var onFullScreen: (() -> Void)?
     var onZoomChanged: ((Bool) -> Void)?
+    var onViewportChanged: (() -> Void)?
+    var onDefaultZoomScale: (() -> CGFloat)?
     private var viewport = PhotoViewport()
+    var isZoomed: Bool { viewport.isZoomed }
+    var zoomScale: CGFloat { viewport.zoomScale }
+    var normalizedVisibleRect: CGRect { viewport.normalizedVisibleRect }
+    var displayImage: CGImage? { current }
+    var canZoomIn: Bool { current != nil && !loading && (!viewport.isZoomed || viewport.zoomScale < PhotoViewport.maxZoomScale - 0.01) }
+    var canZoomOut: Bool { current != nil && !loading && (!viewport.isZoomed || viewport.zoomScale > PhotoViewport.minZoomScale + 0.01) }
     private var detail: CGImage?
     private var loading = false
     private var mouseStart: CGPoint?
@@ -56,7 +64,45 @@ final class PhotoCanvas: NSView {
         detail = nil
         mouseStart = nil; lastMouse = nil; dragged = false
         if wasZoomed { onZoomChanged?(false) }
+        else { onViewportChanged?() }
         window?.invalidateCursorRects(for: self)
+        needsDisplay = true
+    }
+    func zoomIn(step: CGFloat = 1.25) {
+        guard current != nil, !loading else { return }
+        stopAnimation()
+        let wasZoomed = viewport.isZoomed
+        let baseScale = wasZoomed ? viewport.zoomScale : viewport.fitZoomScale
+        let targetScale = min(PhotoViewport.maxZoomScale, max(PhotoViewport.minZoomScale, baseScale * step))
+        viewport.zoom(at: CGPoint(x: bounds.midX, y: bounds.midY), scale: targetScale)
+        if !wasZoomed { onZoomChanged?(true) } else { onViewportChanged?() }
+        window?.invalidateCursorRects(for: self)
+        needsDisplay = true
+    }
+    func zoomOut(step: CGFloat = 1.25) {
+        guard current != nil, !loading else { return }
+        stopAnimation()
+        let wasZoomed = viewport.isZoomed
+        let baseScale = wasZoomed ? viewport.zoomScale : viewport.fitZoomScale
+        let targetScale = min(PhotoViewport.maxZoomScale, max(PhotoViewport.minZoomScale, baseScale / step))
+        viewport.zoom(at: CGPoint(x: bounds.midX, y: bounds.midY), scale: targetScale)
+        if !wasZoomed { onZoomChanged?(true) } else { onViewportChanged?() }
+        window?.invalidateCursorRects(for: self)
+        needsDisplay = true
+    }
+    func setZoom(scale: CGFloat) {
+        guard current != nil, !loading else { return }
+        stopAnimation()
+        let wasZoomed = viewport.isZoomed
+        viewport.zoom(at: CGPoint(x: bounds.midX, y: bounds.midY), scale: scale)
+        if !wasZoomed { onZoomChanged?(true) } else { onViewportChanged?() }
+        window?.invalidateCursorRects(for: self)
+        needsDisplay = true
+    }
+    func panToNormalizedCenter(_ center: CGPoint) {
+        guard viewport.isZoomed else { return }
+        viewport.panToNormalizedCenter(center)
+        onViewportChanged?()
         needsDisplay = true
     }
     func show(_ image: CGImage, originalSize: CGSize, fade: Bool) {
@@ -141,11 +187,15 @@ final class PhotoCanvas: NSView {
         case 53:
             if viewport.isZoomed { resetZoom() }
             else if window?.styleMask.contains(.fullScreen) == true { onFullScreen?() }
+        case 24, 69: zoomIn() // '=' / '+' or keypad '+'
+        case 27, 78: zoomOut() // '-' or keypad '-'
+        case 29, 82: resetZoom() // '0' or keypad '0'
         default: super.keyDown(with: event)
         }
     }
     private func updateViewport() {
         viewport.update(size: bounds.size, backingScale: window?.backingScaleFactor ?? 1)
+        onViewportChanged?()
         needsDisplay = true
     }
     override func setFrameSize(_ newSize: NSSize) {
@@ -181,6 +231,7 @@ final class PhotoCanvas: NSView {
         if viewport.isZoomed {
             viewport.pan(by: CGSize(width: point.x - last.x, height: point.y - last.y))
             NSCursor.closedHand.set()
+            onViewportChanged?()
             needsDisplay = true
         }
         lastMouse = point
@@ -196,7 +247,10 @@ final class PhotoCanvas: NSView {
         if viewport.isZoomed { resetZoom() }
         else if viewport.imageRect.contains(point) {
             stopAnimation()
-            viewport.zoom(at: point)
+            let preferred = onDefaultZoomScale?() ?? 1.0
+            let fit = viewport.fitZoomScale
+            let targetScale = fit >= preferred ? min(PhotoViewport.maxZoomScale, fit * 1.5) : preferred
+            viewport.zoom(at: point, scale: targetScale)
             onZoomChanged?(true)
             needsDisplay = true
         }

@@ -203,6 +203,27 @@ struct ViewerCoreTests {
         try expectThrows(try FolderIndex(opening: dir.appendingPathComponent("missing.jpg")))
         try expectThrows(try FolderIndex(opening: dir.appendingPathComponent("notes.txt")))
     }
+    func testCustomZoomScaleAndMinimapCentering() throws {
+        var viewport = PhotoViewport()
+        viewport.setImage(pixels: CGSize(width: 400, height: 300))
+        viewport.update(size: CGSize(width: 1000, height: 750), backingScale: 2)
+        try expectEqual(viewport.fitZoomScale, 5.0)
+        viewport.zoom(at: CGPoint(x: 500, y: 375), scale: 8.0)
+        try expectTrue(viewport.isZoomed)
+        try expectEqual(viewport.zoomScale, 8.0)
+        // nativeSize is 200x150, at 8.0x => 1600x1200
+        try expectEqual(viewport.imageRect.size, CGSize(width: 1600, height: 1200))
+        let vis = viewport.normalizedVisibleRect
+        try expectTrue(abs(vis.width - 1000.0 / 1600.0) < 0.01)
+        try expectTrue(abs(vis.height - 750.0 / 1200.0) < 0.01)
+        viewport.panToNormalizedCenter(CGPoint(x: 0, y: 0))
+        try expectEqual(viewport.imageRect.origin, CGPoint(x: 0, y: 0))
+        viewport.panToNormalizedCenter(CGPoint(x: 1, y: 1))
+        try expectEqual(viewport.imageRect.origin, CGPoint(x: -600, y: -450))
+        viewport.reset()
+        try expectTrue(!viewport.isZoomed)
+        try expectEqual(viewport.zoomScale, 1.0)
+    }
 }
 
 @main
@@ -222,7 +243,8 @@ struct TestRunner {
             ("testRetinaZoomAnchorsClickedDetail", { try $0.testRetinaZoomAnchorsClickedDetail() }),
             ("testPanningStopsAtEdgesAndCentersShortDimension", { try $0.testPanningStopsAtEdgesAndCentersShortDimension() }),
             ("testResizeAndScreenChangePreserveInspectedCenter", { try $0.testResizeAndScreenChangePreserveInspectedCenter() }),
-            ("testMissingAndUnsupportedFiles", { try $0.testMissingAndUnsupportedFiles() })
+            ("testMissingAndUnsupportedFiles", { try $0.testMissingAndUnsupportedFiles() }),
+            ("testCustomZoomScaleAndMinimapCentering", { try $0.testCustomZoomScaleAndMinimapCentering() })
         ]
         var failures = 0
         for (name, check) in checks {
