@@ -16,3 +16,4 @@ __pycache__/
 *.pem
 *.p12
 *.mobileprovision
+PRIVATE_*.md
