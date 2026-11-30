@@ -43,20 +43,64 @@ jobs:
       - name: Build Universal app (x86_64 + arm64) and verify bundle
         run: make universal
 
-      - name: Package release archive and checksums
+      - name: Package release DMG, ZIP, and checksums
         run: |
           VERSION="${{ steps.version.outputs.version }}"
-          ARCHIVE="Clearpane-${VERSION}-macos-universal.zip"
-          ditto -c -k --keepParent dist/Clearpane.app "dist/${ARCHIVE}"
-          (cd dist && shasum -a 256 "${ARCHIVE}" > SHA256SUMS.txt)
-          echo "archive=dist/${ARCHIVE}" >> "$GITHUB_OUTPUT"
+          ZIP_NAME="Clearpane-${VERSION}-macos-universal.zip"
+          DMG_NAME="Clearpane-${VERSION}-macos-universal.dmg"
+          STAGE="dist/dmg-stage"
+
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
+          ditto dist/Clearpane.app "$STAGE/Clearpane.app"
+          ln -s /Applications "$STAGE/Applications"
+
+          hdiutil create \
+            -volname "Clearpane ${VERSION}" \
+            -srcfolder "$STAGE" \
+            -ov \
+            -format UDZO \
+            "dist/${DMG_NAME}"
+          rm -rf "$STAGE"
+
+          ditto -c -k --keepParent dist/Clearpane.app "dist/${ZIP_NAME}"
+          (cd dist && shasum -a 256 "${DMG_NAME}" "${ZIP_NAME}" > SHA256SUMS.txt)
+
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          python3 - "${{ steps.version.outputs.version }}" <<'PY'
+          import pathlib, re, sys
+
+          version = sys.argv[1]
+          changelog = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          pattern = rf"(?ms)^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)"
+          match = re.search(pattern, changelog)
+          notes = match.group(1).strip() if match else f"Release {version}."
+
+          body = f"""{notes}
+
+          ---
+
+          ### Installation (macOS 15.0+, Apple Silicon & Intel Universal)
+          1. Download **`Clearpane-{version}-macos-universal.dmg`** (or `.zip`) and drag **Clearpane.app** into **Applications**.
+          2. Verify download integrity with `shasum -a 256 -c SHA256SUMS.txt` if desired.
+
+          > **Note on Gatekeeper:** This build is ad-hoc signed (not yet Apple Developer ID notarized). On first launch, if macOS blocks opening the app, go to **System Settings → Privacy & Security** and click **Open Anyway**, or run `xattr -cr /Applications/Clearpane.app`.
+          """
+          pathlib.Path("dist/RELEASE_NOTES.md").write_text(
+              "\n".join(line[10:] if line.startswith("          ") else line for line in body.splitlines()) + "\n",
+              encoding="utf-8",
+          )
+          PY
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: Clearpane ${{ steps.version.outputs.tag }}
+          body_path: dist/RELEASE_NOTES.md
           generate_release_notes: true
           files: |
+            dist/Clearpane-${{ steps.version.outputs.version }}-macos-universal.dmg
             dist/Clearpane-${{ steps.version.outputs.version }}-macos-universal.zip
             dist/SHA256SUMS.txt

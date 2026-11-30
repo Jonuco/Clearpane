@@ -88,8 +88,9 @@ AGENTS.md                 Contributor & coding-agent architectural contract
 
 See [THIRD_PARTY.md](THIRD_PARTY.md) for exact pinned versions, SHA-256 checksums, and licenses of `stb_image`, `libwebp`, `libavif`, `libaom`, CMake, and NASM. All required third-party license and patent notices are bundled inside `Clearpane.app/Contents/Resources/Licenses/`.
 
-## Contributing & Security
+## Contributing, Changelog & Security
 
+- See [CHANGELOG.md](CHANGELOG.md) and [GitHub Releases](https://github.com/Jonuco/Clearpane/releases) for release history and downloads.
 - Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) before opening a pull request.
 - To report a security issue or crash on a malformed image, please see [SECURITY.md](SECURITY.md).
 
