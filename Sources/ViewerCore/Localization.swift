@@ -127,6 +127,8 @@ public enum L10n {
         case transitionSlideVertical
         case settingsAutoHideToolbarLabel
         case settingsAutoHideToolbarHint
+        case settingsHDRDisplayLabel
+        case settingsHDRDisplayHint
         case settingsOverlayHint
         case settingsOverlayLine1Label
         case settingsOverlayLine2Label
@@ -283,6 +285,8 @@ public enum L10n {
             .transitionSlideVertical: "Slide Up / Down",
             .settingsAutoHideToolbarLabel: "Auto-hide toolbar in full screen",
             .settingsAutoHideToolbarHint: "In full screen, reveals the bottom toolbar on mouse movement and hides it automatically.",
+            .settingsHDRDisplayLabel: "Display HDR photos in extended dynamic range",
+            .settingsHDRDisplayHint: "Uses full brightness on HDR displays. When disabled, HDR photos are tone-mapped to SDR.",
             .settingsOverlayHint: "Choose up to 3 items to display in the top-left corner (toggle with I).",
             .settingsOverlayLine1Label: "Line 1:",
             .settingsOverlayLine2Label: "Line 2:",
@@ -375,6 +379,8 @@ public enum L10n {
             .transitionSlideVertical: "Vertikal schieben",
             .settingsAutoHideToolbarLabel: "Symbolleiste im Vollbild ausblenden",
             .settingsAutoHideToolbarHint: "Zeigt die untere Leiste im Vollbild bei Mausbewegung und blendet sie automatisch aus.",
+            .settingsHDRDisplayLabel: "HDR-Fotos im erweiterten Dynamikumfang anzeigen",
+            .settingsHDRDisplayHint: "Nutzt die volle Helligkeit auf HDR-Displays. Deaktiviert erfolgt Tone-Mapping auf SDR.",
             .settingsOverlayHint: "Wählen Sie bis zu 3 Angaben für die Ecke oben links (umschalten mit I).",
             .settingsOverlayLine1Label: "Zeile 1:",
             .settingsOverlayLine2Label: "Zeile 2:",
@@ -467,6 +473,8 @@ public enum L10n {
             .transitionSlideVertical: "Glisser verticalement",
             .settingsAutoHideToolbarLabel: "Masquer la barre en plein écran",
             .settingsAutoHideToolbarHint: "En plein écran, affiche la barre inférieure au mouvement de la souris et la masque automatiquement.",
+            .settingsHDRDisplayLabel: "Afficher les photos HDR en plage dynamique étendue",
+            .settingsHDRDisplayHint: "Exploite toute la luminosité des écrans HDR. Désactivé, les photos HDR sont converties en SDR.",
             .settingsOverlayHint: "Choisissez jusqu’à 3 éléments à afficher en haut à gauche (touche I).",
             .settingsOverlayLine1Label: "Ligne 1 :",
             .settingsOverlayLine2Label: "Ligne 2 :",
@@ -559,6 +567,8 @@ public enum L10n {
             .transitionSlideVertical: "Deslizar verticalmente",
             .settingsAutoHideToolbarLabel: "Ocultar barra en pantalla completa",
             .settingsAutoHideToolbarHint: "En pantalla completa, muestra la barra inferior al mover el ratón y la oculta automáticamente.",
+            .settingsHDRDisplayLabel: "Mostrar fotos HDR en rango dinámico extendido",
+            .settingsHDRDisplayHint: "Aprovecha el brillo completo en pantallas HDR. Si se desactiva, se aplica mapeo de tonos a SDR.",
             .settingsOverlayHint: "Elige hasta 3 datos para mostrar arriba a la izquierda (alternar con I).",
             .settingsOverlayLine1Label: "Línea 1:",
             .settingsOverlayLine2Label: "Línea 2:",
@@ -651,6 +661,8 @@ public enum L10n {
             .transitionSlideVertical: "Przesunięcie pionowe",
             .settingsAutoHideToolbarLabel: "Ukrywaj pasek na pełnym ekranie",
             .settingsAutoHideToolbarHint: "Na pełnym ekranie pokazuje dolny pasek po ruchu myszą i ukrywa go automatycznie.",
+            .settingsHDRDisplayLabel: "Wyświetlaj zdjęcia HDR w rozszerzonym zakresie dynamicznym",
+            .settingsHDRDisplayHint: "Wykorzystuje pełną jasność ekranów HDR. Po wyłączeniu zdjęcia HDR są mapowane do SDR.",
             .settingsOverlayHint: "Wybierz maksymalnie 3 pozycje w lewym górnym rogu (przełącz klawiszem I).",
             .settingsOverlayLine1Label: "Wiersz 1:",
             .settingsOverlayLine2Label: "Wiersz 2:",
@@ -743,6 +755,8 @@ public enum L10n {
             .transitionSlideVertical: "Slinkimas aukštyn / žemyn",
             .settingsAutoHideToolbarLabel: "Slėpti įrankių juostą visame ekrane",
             .settingsAutoHideToolbarHint: "Visame ekrane parodo juostą pajudinus pelę ir automatiškai ją paslepia.",
+            .settingsHDRDisplayLabel: "Rodyti HDR nuotraukas išplėstame dinaminiame diapazone",
+            .settingsHDRDisplayHint: "Išnaudoja visą HDR ekranų ryškumą. Išjungus, HDR nuotraukos pritaikomos SDR ekranui.",
             .settingsOverlayHint: "Pasirinkite iki 3 laukų viršutiniame kairiajame kampe (įjungti su I).",
             .settingsOverlayLine1Label: "1 eilutė:",
             .settingsOverlayLine2Label: "2 eilutė:",
@@ -835,6 +849,8 @@ public enum L10n {
             .transitionSlideVertical: "Verticaal schuiven",
             .settingsAutoHideToolbarLabel: "Werkbalk verbergen in volledig scherm",
             .settingsAutoHideToolbarHint: "Toont in volledig scherm de onderste werkbalk bij muisbeweging en verbergt deze automatisch.",
+            .settingsHDRDisplayLabel: "HDR-foto's weergeven met uitgebreid dynamisch bereik",
+            .settingsHDRDisplayHint: "Gebruikt de volledige helderheid op HDR-schermen. Indien uitgeschakeld wordt HDR naar SDR omgezet.",
             .settingsOverlayHint: "Kies maximaal 3 gegevens voor linksboven (schakelen met I).",
             .settingsOverlayLine1Label: "Regel 1:",
             .settingsOverlayLine2Label: "Regel 2:",
@@ -927,6 +943,8 @@ public enum L10n {
             .transitionSlideVertical: "Зсув угору / вниз",
             .settingsAutoHideToolbarLabel: "Ховати панель у повноекранному режимі",
             .settingsAutoHideToolbarHint: "У повноекранному режимі показує нижню панель при русі миші та автоматично ховає її.",
+            .settingsHDRDisplayLabel: "Показувати HDR-фото в розширеному динамічному діапазоні",
+            .settingsHDRDisplayHint: "Використовує повну яскравість на HDR-дисплеях. Якщо вимкнено, HDR перетворюється у SDR.",
             .settingsOverlayHint: "Виберіть до 3 параметрів для верхнього лівого кута (клавіша I).",
             .settingsOverlayLine1Label: "Рядок 1:",
             .settingsOverlayLine2Label: "Рядок 2:",

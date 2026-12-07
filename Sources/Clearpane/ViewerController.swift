@@ -42,6 +42,7 @@ final class ViewerController: NSWindowController, NSMenuItemValidation, NSWindow
     private let loadingIndicator = LoadingIndicatorView(frame: .zero)
 
     nonisolated(unsafe) private var mouseMonitor: Any?
+    nonisolated(unsafe) private var screenObservers: [NSObjectProtocol] = []
     nonisolated(unsafe) private var toolbarHideTimer: Timer?
     private var copyStatusTimer: Timer?
     private var lastMouseLocation: CGPoint?
@@ -69,6 +70,8 @@ final class ViewerController: NSWindowController, NSMenuItemValidation, NSWindow
         buildContent()
         setupCanvasCallbacks()
         setupMouseMonitor()
+        setupScreenObservers()
+        canvas.hdrDisplayEnabled = ViewerSettings.shared.hdrDisplayEnabled
         ViewerSettings.shared.onSettingsChanged = { [weak self] in
             self?.handleSettingsChanged()
         }
@@ -82,6 +85,7 @@ final class ViewerController: NSWindowController, NSMenuItemValidation, NSWindow
 
     deinit {
         if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
+        for obs in screenObservers { NotificationCenter.default.removeObserver(obs) }
         toolbarHideTimer?.invalidate()
     }
 
@@ -90,6 +94,8 @@ final class ViewerController: NSWindowController, NSMenuItemValidation, NSWindow
             NSEvent.removeMonitor(mouseMonitor)
             self.mouseMonitor = nil
         }
+        for obs in screenObservers { NotificationCenter.default.removeObserver(obs) }
+        screenObservers.removeAll()
         toolbarHideTimer?.invalidate()
         toolbarHideTimer = nil
         copyStatusTimer?.invalidate()
@@ -240,9 +246,31 @@ final class ViewerController: NSWindowController, NSMenuItemValidation, NSWindow
         schedulePreload()
         updateInfoOverlay()
         applyToolbarAutoHideMode(initial: false)
+        canvas.hdrDisplayEnabled = ViewerSettings.shared.hdrDisplayEnabled
         if ViewerSettings.shared.photoTransition == .none {
             canvas.stopAnimation()
         }
+    }
+
+    private func setupScreenObservers() {
+        guard let window else { return }
+        let center = NotificationCenter.default
+        screenObservers.append(
+            center.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.canvas.updateDynamicRange()
+                    self?.canvas.needsDisplay = true
+                }
+            }
+        )
+        screenObservers.append(
+            center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.canvas.updateDynamicRange()
+                    self?.canvas.needsDisplay = true
+                }
+            }
+        )
     }
 
     private func setupMouseMonitor() {
@@ -446,13 +474,16 @@ final class ViewerController: NSWindowController, NSMenuItemValidation, NSWindow
         canvas.show(
             decoded.image,
             originalSize: CGSize(width: decoded.originalWidth, height: decoded.originalHeight),
+            isHDR: decoded.isHDR,
+            contentHeadroom: decoded.contentHeadroom,
             transition: transition,
             direction: lastNavigationDirection
         )
         canvas.setAccessibilityLabel(url.lastPathComponent)
         currentMetadata = decoded.metadata
         updateInfoOverlay()
-        photoStatus = "\(url.lastPathComponent)  ·  \(decoded.originalWidth) × \(decoded.originalHeight)"
+        let hdrTag = decoded.isHDR ? "  ·  HDR" : ""
+        photoStatus = "\(url.lastPathComponent)  ·  \(decoded.originalWidth) × \(decoded.originalHeight)\(hdrTag)"
         status.stringValue = photoStatus
         updateZoomUI()
         window?.makeFirstResponder(canvas)
@@ -581,7 +612,30 @@ final class ViewerController: NSWindowController, NSMenuItemValidation, NSWindow
     }
 
     @objc func copyImage() {
-        guard let cgImage = canvas.copyableImage else { return }
+        guard let sourceImage = canvas.copyableImage else { return }
+        let cgImage: CGImage
+        let isFloatOrHDR = sourceImage.bitmapInfo.contains(.floatComponents)
+            || (sourceImage.colorSpace.map { CGColorSpaceUsesITUR_2100TF($0) || CGColorSpaceUsesExtendedRange($0) } ?? false)
+        if isFloatOrHDR,
+           let p3 = CGColorSpace(name: CGColorSpace.displayP3),
+           let ctx = CGContext(
+               data: nil,
+               width: sourceImage.width,
+               height: sourceImage.height,
+               bitsPerComponent: 16,
+               bytesPerRow: sourceImage.width * 8,
+               space: p3,
+               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
+           ) {
+            _ = ctx.setEDRTargetHeadroom(1.0)
+            let rect = CGRect(x: 0, y: 0, width: sourceImage.width, height: sourceImage.height)
+            if !ctx.draw(sourceImage, in: rect, by: .default, options: nil) {
+                ctx.draw(sourceImage, in: rect)
+            }
+            cgImage = ctx.makeImage() ?? sourceImage
+        } else {
+            cgImage = sourceImage
+        }
         let rep = NSBitmapImageRep(cgImage: cgImage)
         let pb = NSPasteboard.general
         pb.clearContents()

@@ -11,6 +11,7 @@ final class ViewerSettings {
         static let disableFade = "disableFade"
         static let photoTransition = "photoTransition"
         static let autoHideToolbar = "autoHideToolbar"
+        static let hdrDisplayEnabled = "hdrDisplayEnabled"
         static let infoOverlayVisible = "infoOverlayVisible"
         static let overlaySlots = "overlaySlots"
     }
@@ -90,6 +91,17 @@ final class ViewerSettings {
         }
     }
 
+    var hdrDisplayEnabled: Bool {
+        get {
+            guard UserDefaults.standard.object(forKey: Keys.hdrDisplayEnabled) != nil else { return true }
+            return UserDefaults.standard.bool(forKey: Keys.hdrDisplayEnabled)
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: Keys.hdrDisplayEnabled)
+            onSettingsChanged?()
+        }
+    }
+
     var infoOverlayVisible: Bool {
         get { UserDefaults.standard.bool(forKey: Keys.infoOverlayVisible) }
         set {
@@ -150,6 +162,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     private let autoHideCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let autoHideHint = NSTextField(labelWithString: "")
 
+    private let hdrDisplayCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private let hdrDisplayHint = NSTextField(labelWithString: "")
+
     // Info Overlay tab controls
     private let overlayHint = NSTextField(labelWithString: "")
     private let lineLabels = [
@@ -172,7 +187,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
 
     init() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 510, height: 390),
+            contentRect: NSRect(x: 0, y: 0, width: 510, height: 440),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -220,6 +235,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         autoHideCheckbox.title = L10n.string(.settingsAutoHideToolbarLabel)
         autoHideHint.stringValue = L10n.string(.settingsAutoHideToolbarHint)
 
+        hdrDisplayCheckbox.title = L10n.string(.settingsHDRDisplayLabel)
+        hdrDisplayHint.stringValue = L10n.string(.settingsHDRDisplayHint)
+
         overlayHint.stringValue = L10n.string(.settingsOverlayHint)
         lineLabels[0].stringValue = L10n.string(.settingsOverlayLine1Label)
         lineLabels[1].stringValue = L10n.string(.settingsOverlayLine2Label)
@@ -252,6 +270,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
             transitionPopup.selectItem(at: 0)
         }
         autoHideCheckbox.state = settings.autoHideToolbar ? .on : .off
+        hdrDisplayCheckbox.state = settings.hdrDisplayEnabled ? .on : .off
 
         let slots = settings.overlaySlots
         for (idx, popup) in linePopups.enumerated() {
@@ -385,6 +404,11 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         autoHideCheckbox.action = #selector(autoHideChanged)
         configureHintLabel(autoHideHint)
 
+        hdrDisplayCheckbox.font = .systemFont(ofSize: 13)
+        hdrDisplayCheckbox.target = self
+        hdrDisplayCheckbox.action = #selector(hdrDisplayChanged)
+        configureHintLabel(hdrDisplayHint)
+
         let grid = NSGridView(views: [
             [languageLabel, languagePopup],
             [NSView(), languageHint],
@@ -396,6 +420,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
             [NSView(), transitionHint],
             [NSView(), autoHideCheckbox],
             [NSView(), autoHideHint],
+            [NSView(), hdrDisplayCheckbox],
+            [NSView(), hdrDisplayHint],
         ])
         grid.rowSpacing = 6
         grid.columnSpacing = 12
@@ -585,6 +611,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
 
     @objc private func autoHideChanged() {
         ViewerSettings.shared.autoHideToolbar = autoHideCheckbox.state == .on
+    }
+
+    @objc private func hdrDisplayChanged() {
+        ViewerSettings.shared.hdrDisplayEnabled = hdrDisplayCheckbox.state == .on
     }
 
     @objc private func overlaySlotChanged(_ sender: NSPopUpButton) {

@@ -148,7 +148,16 @@ final class MinimapView: NSView {
 
         context.saveGState()
         context.interpolationQuality = .medium
-        context.draw(image, in: thumb)
+        let isHDRImage = image.bitmapInfo.contains(.floatComponents)
+            || (image.colorSpace.map { CGColorSpaceUsesITUR_2100TF($0) || CGColorSpaceUsesExtendedRange($0) } ?? false)
+        if isHDRImage {
+            _ = context.setEDRTargetHeadroom(1.0)
+            if !context.draw(image, in: thumb, by: .default, options: nil) {
+                context.draw(image, in: thumb)
+            }
+        } else {
+            context.draw(image, in: thumb)
+        }
 
         let vis = CGRect(
             x: thumb.minX + normalizedVisibleRect.minX * thumb.width,

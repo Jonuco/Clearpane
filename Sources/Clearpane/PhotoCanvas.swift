@@ -29,6 +29,18 @@ final class PhotoCanvas: NSView {
     private var doubleClick = false
     private var current: CGImage?
     private var previous: CGImage?
+    private var currentIsHDR = false
+    private var currentHeadroom: Float = 1.0
+    private var previousIsHDR = false
+    private var previousHeadroom: Float = 1.0
+    private var activeHDRDisplay = false
+    var hdrDisplayEnabled: Bool = true {
+        didSet {
+            guard oldValue != hdrDisplayEnabled else { return }
+            updateDynamicRange()
+            needsDisplay = true
+        }
+    }
     private var activeTransition: PhotoTransition = .none
     private var slideDirection: CGFloat = 1
     private var timer: Timer?
@@ -120,7 +132,7 @@ final class PhotoCanvas: NSView {
         onViewportChanged?()
         needsDisplay = true
     }
-    func show(_ image: CGImage, originalSize: CGSize, transition: PhotoTransition, direction: Int) {
+    func show(_ image: CGImage, originalSize: CGSize, isHDR: Bool, contentHeadroom: Float, transition: PhotoTransition, direction: Int) {
         resetZoom()
         loading = false
         viewport.setImage(pixels: originalSize)
@@ -128,11 +140,16 @@ final class PhotoCanvas: NSView {
         stopAnimation()
         let shouldAnimate = transition != .none && current != nil
         previous = shouldAnimate ? current : nil
+        previousIsHDR = shouldAnimate ? currentIsHDR : false
+        previousHeadroom = shouldAnimate ? currentHeadroom : 1.0
         activeTransition = shouldAnimate ? transition : .none
         slideDirection = direction < 0 ? -1 : 1
         current = image
+        currentIsHDR = isHDR
+        currentHeadroom = contentHeadroom
         showingError = false
         message = ""
+        updateDynamicRange()
         progress = previous == nil ? 1 : 0
         if previous != nil {
             started = ProcessInfo.processInfo.systemUptime
@@ -152,13 +169,46 @@ final class PhotoCanvas: NSView {
     }
     func stopAnimation() {
         timer?.invalidate(); timer = nil
-        previous = nil; activeTransition = .none; progress = 1
+        previous = nil; previousIsHDR = false; previousHeadroom = 1.0
+        activeTransition = .none; progress = 1
+        updateDynamicRange()
         needsDisplay = true
     }
     func showError(_ text: String) {
         resetZoom(); loading = false
-        stopAnimation(); current = nil; showingError = true; message = text
+        stopAnimation(); current = nil; currentIsHDR = false; currentHeadroom = 1.0
+        showingError = true; message = text
+        updateDynamicRange()
         needsDisplay = true
+    }
+    func updateDynamicRange() {
+        let screenSupportsEDR = (window?.screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1.0) > 1.0
+        let activeHDR = (currentIsHDR || (previous != nil && previousIsHDR)) && hdrDisplayEnabled && screenSupportsEDR
+        let activeHeadroom = max(currentIsHDR ? currentHeadroom : 1.0, (previous != nil && previousIsHDR) ? previousHeadroom : 1.0)
+        activeHDRDisplay = activeHDR
+
+        if activeHDR {
+            wantsLayer = true
+            layer?.contentsFormat = .RGBA16Float
+            layer?.toneMapMode = .ifSupported
+            if #available(macOS 26.0, *) {
+                layer?.preferredDynamicRange = .high
+                layer?.contentsHeadroom = CGFloat(max(1.0, activeHeadroom))
+            } else {
+                layer?.wantsExtendedDynamicRangeContent = true
+            }
+        } else {
+            if let layer {
+                layer.contentsFormat = .RGBA8Uint
+                if #available(macOS 26.0, *) {
+                    layer.preferredDynamicRange = .standard
+                    layer.contentsHeadroom = 0
+                } else {
+                    layer.wantsExtendedDynamicRangeContent = false
+                }
+            }
+            wantsLayer = false
+        }
     }
     override func draw(_ dirtyRect: NSRect) {
         NSColor.black.setFill()
@@ -173,23 +223,23 @@ final class PhotoCanvas: NSView {
             if let previous {
                 switch activeTransition {
                 case .none:
-                    draw(detail ?? current, alpha: 1, offset: .zero, blendMode: .normal, context: context)
+                    draw(detail ?? current, isHDR: currentIsHDR, alpha: 1, offset: .zero, blendMode: .normal, context: context)
                 case .fade:
-                    draw(previous, alpha: 1 - progress, offset: .zero, blendMode: .plusLighter, context: context)
-                    draw(detail ?? current, alpha: progress, offset: .zero, blendMode: .plusLighter, context: context)
+                    draw(previous, isHDR: previousIsHDR, alpha: 1 - progress, offset: .zero, blendMode: .plusLighter, context: context)
+                    draw(detail ?? current, isHDR: currentIsHDR, alpha: progress, offset: .zero, blendMode: .plusLighter, context: context)
                 case .slideHorizontal:
                     let prevOffset = CGPoint(x: -slideDirection * progress * bounds.width, y: 0)
                     let currOffset = CGPoint(x: slideDirection * (1 - progress) * bounds.width, y: 0)
-                    draw(previous, alpha: 1, offset: prevOffset, blendMode: .normal, context: context)
-                    draw(detail ?? current, alpha: 1, offset: currOffset, blendMode: .normal, context: context)
+                    draw(previous, isHDR: previousIsHDR, alpha: 1, offset: prevOffset, blendMode: .normal, context: context)
+                    draw(detail ?? current, isHDR: currentIsHDR, alpha: 1, offset: currOffset, blendMode: .normal, context: context)
                 case .slideVertical:
                     let prevOffset = CGPoint(x: 0, y: slideDirection * progress * bounds.height)
                     let currOffset = CGPoint(x: 0, y: -slideDirection * (1 - progress) * bounds.height)
-                    draw(previous, alpha: 1, offset: prevOffset, blendMode: .normal, context: context)
-                    draw(detail ?? current, alpha: 1, offset: currOffset, blendMode: .normal, context: context)
+                    draw(previous, isHDR: previousIsHDR, alpha: 1, offset: prevOffset, blendMode: .normal, context: context)
+                    draw(detail ?? current, isHDR: currentIsHDR, alpha: 1, offset: currOffset, blendMode: .normal, context: context)
                 }
             } else {
-                draw(detail ?? current, alpha: 1, offset: .zero, blendMode: .normal, context: context)
+                draw(detail ?? current, isHDR: currentIsHDR, alpha: 1, offset: .zero, blendMode: .normal, context: context)
             }
         } else {
             let style = NSMutableParagraphStyle()
@@ -201,7 +251,7 @@ final class PhotoCanvas: NSView {
             (message as NSString).draw(in: rect, withAttributes: attrs)
         }
     }
-    private func draw(_ image: CGImage, alpha: CGFloat, offset: CGPoint, blendMode: CGBlendMode, context: CGContext) {
+    private func draw(_ image: CGImage, isHDR: Bool, alpha: CGFloat, offset: CGPoint, blendMode: CGBlendMode, context: CGContext) {
         var rect: CGRect
         if viewport.isZoomed {
             rect = viewport.imageRect
@@ -215,7 +265,16 @@ final class PhotoCanvas: NSView {
         context.saveGState()
         context.setBlendMode(blendMode)
         context.setAlpha(alpha)
-        context.draw(image, in: rect)
+        if isHDR && activeHDRDisplay {
+            context.draw(image, in: rect)
+        } else if isHDR {
+            _ = context.setEDRTargetHeadroom(1.0)
+            if !context.draw(image, in: rect, by: .default, options: nil) {
+                context.draw(image, in: rect)
+            }
+        } else {
+            context.draw(image, in: rect)
+        }
         context.restoreGState()
     }
     override func keyDown(with event: NSEvent) {
@@ -299,10 +358,12 @@ final class PhotoCanvas: NSView {
     }
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
+        updateDynamicRange()
         updateViewport()
     }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        updateDynamicRange()
         updateViewport()
     }
     override func resetCursorRects() {
