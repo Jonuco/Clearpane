@@ -205,3 +205,127 @@ final class MinimapView: NSView {
         onPanToNormalizedCenter?(CGPoint(x: u, y: v))
     }
 }
+
+@MainActor
+final class InfoOverlayView: NSVisualEffectView {
+    private let labels = [
+        NSTextField(labelWithString: ""),
+        NSTextField(labelWithString: ""),
+        NSTextField(labelWithString: ""),
+    ]
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        material = .hudWindow
+        blendingMode = .withinWindow
+        state = .active
+        wantsLayer = true
+        layer?.cornerRadius = 10
+        layer?.masksToBounds = true
+        layer?.borderWidth = 1
+        layer?.borderColor = NSColor.white.withAlphaComponent(0.14).cgColor
+        buildUI()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unsupported") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    private func buildUI() {
+        labels[0].font = .systemFont(ofSize: 12.5, weight: .semibold)
+        labels[0].textColor = .white
+        for idx in 1..<3 {
+            labels[idx].font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
+            labels[idx].textColor = NSColor.white.withAlphaComponent(0.82)
+        }
+        for label in labels {
+            label.lineBreakMode = .byTruncatingMiddle
+            label.maximumNumberOfLines = 1
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
+
+        let stack = NSStackView(views: labels)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 3
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 9),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -9),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            widthAnchor.constraint(lessThanOrEqualToConstant: 420),
+        ])
+    }
+
+    func update(lines: [String]) {
+        for (idx, label) in labels.enumerated() {
+            if idx < lines.count {
+                label.stringValue = lines[idx]
+                label.isHidden = false
+            } else {
+                label.stringValue = ""
+                label.isHidden = true
+            }
+        }
+        isHidden = lines.isEmpty
+    }
+}
+
+@MainActor
+final class LoadingIndicatorView: NSVisualEffectView {
+    private let spinner = NSProgressIndicator()
+    private var showTimer: Timer?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        material = .hudWindow
+        blendingMode = .withinWindow
+        state = .active
+        wantsLayer = true
+        layer?.cornerRadius = 22
+        layer?.masksToBounds = true
+        layer?.borderWidth = 1
+        layer?.borderColor = NSColor.white.withAlphaComponent(0.14).cgColor
+        isHidden = true
+
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isIndeterminate = true
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(spinner)
+
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: 44),
+            heightAnchor.constraint(equalToConstant: 44),
+            spinner.centerXAnchor.constraint(equalTo: centerXAnchor),
+            spinner.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unsupported") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func startLoading() {
+        showTimer?.invalidate()
+        let timer = Timer(timeInterval: 0.12, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isHidden = false
+                self.spinner.startAnimation(nil)
+            }
+        }
+        showTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    func stopLoading() {
+        showTimer?.invalidate()
+        showTimer = nil
+        spinner.stopAnimation(nil)
+        isHidden = true
+    }
+}

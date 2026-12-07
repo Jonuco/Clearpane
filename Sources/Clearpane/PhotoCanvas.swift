@@ -9,11 +9,16 @@ final class PhotoCanvas: NSView {
     var onZoomChanged: ((Bool) -> Void)?
     var onViewportChanged: (() -> Void)?
     var onDefaultZoomScale: (() -> CGFloat)?
+    var onToggleInfoOverlay: (() -> Void)?
+    var onCopyImage: (() -> Void)?
+    var onRevealInFinder: (() -> Void)?
+    var isInfoOverlayVisible: (() -> Bool)?
     private var viewport = PhotoViewport()
     var isZoomed: Bool { viewport.isZoomed }
     var zoomScale: CGFloat { viewport.zoomScale }
     var normalizedVisibleRect: CGRect { viewport.normalizedVisibleRect }
     var displayImage: CGImage? { current }
+    var copyableImage: CGImage? { detail ?? current }
     var canZoomIn: Bool { current != nil && !loading && (!viewport.isZoomed || viewport.zoomScale < PhotoViewport.maxZoomScale - 0.01) }
     var canZoomOut: Bool { current != nil && !loading && (!viewport.isZoomed || viewport.zoomScale > PhotoViewport.minZoomScale + 0.01) }
     private var detail: CGImage?
@@ -24,6 +29,8 @@ final class PhotoCanvas: NSView {
     private var doubleClick = false
     private var current: CGImage?
     private var previous: CGImage?
+    private var activeTransition: PhotoTransition = .none
+    private var slideDirection: CGFloat = 1
     private var timer: Timer?
     private var started: TimeInterval = 0
     private var progress: CGFloat = 1
@@ -113,20 +120,23 @@ final class PhotoCanvas: NSView {
         onViewportChanged?()
         needsDisplay = true
     }
-    func show(_ image: CGImage, originalSize: CGSize, fade: Bool) {
+    func show(_ image: CGImage, originalSize: CGSize, transition: PhotoTransition, direction: Int) {
         resetZoom()
         loading = false
         viewport.setImage(pixels: originalSize)
         updateViewport()
         stopAnimation()
-        previous = fade ? current : nil
+        let shouldAnimate = transition != .none && current != nil
+        previous = shouldAnimate ? current : nil
+        activeTransition = shouldAnimate ? transition : .none
+        slideDirection = direction < 0 ? -1 : 1
         current = image
         showingError = false
         message = ""
         progress = previous == nil ? 1 : 0
         if previous != nil {
             started = ProcessInfo.processInfo.systemUptime
-            let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] timer in
+            let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
                 guard let self else { timer.invalidate(); return }
                 MainActor.assumeIsolated {
                     let t = min(1, (ProcessInfo.processInfo.systemUptime - self.started) / self.duration)
@@ -142,7 +152,7 @@ final class PhotoCanvas: NSView {
     }
     func stopAnimation() {
         timer?.invalidate(); timer = nil
-        previous = nil; progress = 1
+        previous = nil; activeTransition = .none; progress = 1
         needsDisplay = true
     }
     func showError(_ text: String) {
@@ -160,8 +170,27 @@ final class PhotoCanvas: NSView {
         context.clip(to: bounds)
         context.interpolationQuality = .high
         if let current {
-            if let previous { draw(previous, alpha: 1 - progress, context: context) }
-            draw(detail ?? current, alpha: progress, context: context)
+            if let previous {
+                switch activeTransition {
+                case .none:
+                    draw(detail ?? current, alpha: 1, offset: .zero, blendMode: .normal, context: context)
+                case .fade:
+                    draw(previous, alpha: 1 - progress, offset: .zero, blendMode: .plusLighter, context: context)
+                    draw(detail ?? current, alpha: progress, offset: .zero, blendMode: .plusLighter, context: context)
+                case .slideHorizontal:
+                    let prevOffset = CGPoint(x: -slideDirection * progress * bounds.width, y: 0)
+                    let currOffset = CGPoint(x: slideDirection * (1 - progress) * bounds.width, y: 0)
+                    draw(previous, alpha: 1, offset: prevOffset, blendMode: .normal, context: context)
+                    draw(detail ?? current, alpha: 1, offset: currOffset, blendMode: .normal, context: context)
+                case .slideVertical:
+                    let prevOffset = CGPoint(x: 0, y: slideDirection * progress * bounds.height)
+                    let currOffset = CGPoint(x: 0, y: -slideDirection * (1 - progress) * bounds.height)
+                    draw(previous, alpha: 1, offset: prevOffset, blendMode: .normal, context: context)
+                    draw(detail ?? current, alpha: 1, offset: currOffset, blendMode: .normal, context: context)
+                }
+            } else {
+                draw(detail ?? current, alpha: 1, offset: .zero, blendMode: .normal, context: context)
+            }
         } else {
             let style = NSMutableParagraphStyle()
             style.alignment = .center
@@ -172,8 +201,8 @@ final class PhotoCanvas: NSView {
             (message as NSString).draw(in: rect, withAttributes: attrs)
         }
     }
-    private func draw(_ image: CGImage, alpha: CGFloat, context: CGContext) {
-        let rect: CGRect
+    private func draw(_ image: CGImage, alpha: CGFloat, offset: CGPoint, blendMode: CGBlendMode, context: CGContext) {
+        var rect: CGRect
         if viewport.isZoomed {
             rect = viewport.imageRect
         } else {
@@ -182,9 +211,9 @@ final class PhotoCanvas: NSView {
             rect = NSRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2,
                           width: size.width, height: size.height)
         }
+        rect = rect.offsetBy(dx: offset.x, dy: offset.y)
         context.saveGState()
-        // Additive blending over black gives a true cross dissolve without a brightness dip.
-        context.setBlendMode(.plusLighter)
+        context.setBlendMode(blendMode)
         context.setAlpha(alpha)
         context.draw(image, in: rect)
         context.restoreGState()
@@ -199,9 +228,66 @@ final class PhotoCanvas: NSView {
         case 24, 69: zoomIn() // '=' / '+' or keypad '+'
         case 27, 78: zoomOut() // '-' or keypad '-'
         case 29, 82: resetZoom() // '0' or keypad '0'
+        case 34:
+            if event.modifierFlags.intersection([.command, .option, .control]).isEmpty {
+                onToggleInfoOverlay?()
+            } else {
+                super.keyDown(with: event)
+            }
         default: super.keyDown(with: event)
         }
     }
+    override func scrollWheel(with event: NSEvent) {
+        guard event.modifierFlags.contains(.command), current != nil, !loading else {
+            super.scrollWheel(with: event)
+            return
+        }
+        let point = convert(event.locationInWindow, from: nil)
+        let dy = event.isDirectionInvertedFromDevice ? -event.scrollingDeltaY : event.scrollingDeltaY
+        guard abs(dy) > 0.0001 else { return }
+
+        let factor: CGFloat
+        if event.hasPreciseScrollingDeltas {
+            factor = CGFloat(min(1.18, max(0.85, exp(Double(dy) * 0.01))))
+        } else {
+            factor = CGFloat(pow(1.15, max(-3.0, min(3.0, Double(dy)))))
+        }
+
+        let wasZoomed = viewport.isZoomed
+        let baseScale = wasZoomed ? viewport.zoomScale : viewport.fitZoomScale
+        let targetScale = baseScale * factor
+        if dy < 0 && viewport.fitZoomScale < 1.0 && targetScale <= viewport.fitZoomScale * 1.01 {
+            resetZoom()
+            return
+        }
+
+        stopAnimation()
+        viewport.zoom(at: point, scale: targetScale)
+        if !wasZoomed { onZoomChanged?(true) } else { onViewportChanged?() }
+        window?.invalidateCursorRects(for: self)
+        needsDisplay = true
+    }
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard current != nil, !loading else { return nil }
+        let menu = NSMenu()
+        let copyItem = menu.addItem(withTitle: L10n.string(.menuCopyImage), action: #selector(contextCopyImage), keyEquivalent: "")
+        copyItem.target = self
+        let finderItem = menu.addItem(withTitle: L10n.string(.menuRevealInFinder), action: #selector(contextRevealInFinder), keyEquivalent: "")
+        finderItem.target = self
+        menu.addItem(.separator())
+        let infoItem = menu.addItem(withTitle: L10n.string(.menuToggleInfoOverlay), action: #selector(contextToggleInfoOverlay), keyEquivalent: "")
+        infoItem.target = self
+        infoItem.state = (isInfoOverlayVisible?() == true) ? .on : .off
+        if viewport.isZoomed {
+            let fitItem = menu.addItem(withTitle: L10n.string(.menuFitToWindow), action: #selector(contextResetZoom), keyEquivalent: "")
+            fitItem.target = self
+        }
+        return menu
+    }
+    @objc private func contextCopyImage() { onCopyImage?() }
+    @objc private func contextRevealInFinder() { onRevealInFinder?() }
+    @objc private func contextToggleInfoOverlay() { onToggleInfoOverlay?() }
+    @objc private func contextResetZoom() { resetZoom() }
     private func updateViewport() {
         viewport.update(size: bounds.size, backingScale: window?.backingScaleFactor ?? 1)
         onViewportChanged?()

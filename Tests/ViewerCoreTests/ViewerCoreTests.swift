@@ -265,9 +265,13 @@ struct ViewerCoreTests {
                     }
                 }
             }
-            for count in 1...10 {
+            for count in 0...10 {
                 let text = L10n.preloadPhotosCount(count, language: language)
                 try expectTrue(text.contains("\(count)"))
+            }
+            for transition in PhotoTransition.allCases {
+                let title = L10n.string(transition.localizedTitleKey, language: language)
+                try expectTrue(!title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
     }
@@ -300,6 +304,163 @@ struct ViewerCoreTests {
         UserDefaults.standard.set("system", forKey: L10n.defaultsKey)
         try expectEqual(L10n.currentLanguage, AppLanguage.resolve())
     }
+
+    func testExifMetadataExtractionAndOverlayLines() throws {
+        func le16(_ v: UInt16) -> [UInt8] { [UInt8(v & 0xFF), UInt8(v >> 8)] }
+        func le32(_ v: UInt32) -> [UInt8] {
+            [UInt8(v & 0xFF), UInt8((v >> 8) & 0xFF), UInt8((v >> 16) & 0xFF), UInt8((v >> 24) & 0xFF)]
+        }
+        func be32(_ v: UInt32) -> [UInt8] {
+            [UInt8((v >> 24) & 0xFF), UInt8((v >> 16) & 0xFF), UInt8((v >> 8) & 0xFF), UInt8(v & 0xFF)]
+        }
+
+        // Build a valid little-endian TIFF payload with IFD0 + Exif Sub-IFD.
+        struct Entry { let tag: UInt16; let type: UInt16; let count: UInt32; let payload: [UInt8] }
+        func buildTIFF() -> Data {
+            var buf: [UInt8] = [0x49, 0x49, 42, 0] + le32(8) // TIFF header -> IFD0 at 8
+            let makeBytes = Array("Nikon\0".utf8)
+            let modelBytes = Array("Z6 II\0".utf8)
+            let dateBytes = Array("2026:05:14 18:32:10\0".utf8)
+            let lensBytes = Array("NIKKOR Z 50mm f/1.8 S\0".utf8)
+            let exposureBytes = le32(1) + le32(250)
+            let fNumberBytes = le32(28) + le32(10)
+            let focalBytes = le32(50) + le32(1)
+
+            // IFD0 has 3 entries: Make, Model, ExifIFDPointer
+            let ifd0Size = 2 + 3 * 12 + 4
+            let ifd0Offset = 8
+            var dataCursor = ifd0Offset + ifd0Size
+
+            let makeOff = UInt32(dataCursor); dataCursor += makeBytes.count
+            let modelOff = UInt32(dataCursor); dataCursor += modelBytes.count
+            let exifIFDOffset = dataCursor
+
+            // Exif Sub-IFD has 6 entries
+            let exifSize = 2 + 6 * 12 + 4
+            var exifDataCursor = exifIFDOffset + exifSize
+            let expOff = UInt32(exifDataCursor); exifDataCursor += exposureBytes.count
+            let fnOff = UInt32(exifDataCursor); exifDataCursor += fNumberBytes.count
+            let dateOff = UInt32(exifDataCursor); exifDataCursor += dateBytes.count
+            let focalOff = UInt32(exifDataCursor); exifDataCursor += focalBytes.count
+            let lensOff = UInt32(exifDataCursor); exifDataCursor += lensBytes.count
+
+            // Write IFD0
+            buf += le16(3)
+            // Make (0x010F, ASCII=2)
+            buf += le16(0x010F) + le16(2) + le32(UInt32(makeBytes.count)) + le32(makeOff)
+            // Model (0x0110, ASCII=2)
+            buf += le16(0x0110) + le16(2) + le32(UInt32(modelBytes.count)) + le32(modelOff)
+            // ExifIFDPointer (0x8769, LONG=4)
+            buf += le16(0x8769) + le16(4) + le32(1) + le32(UInt32(exifIFDOffset))
+            buf += le32(0) // next IFD
+            buf += makeBytes + modelBytes
+
+            // Write Exif Sub-IFD
+            buf += le16(6)
+            // ExposureTime (0x829A, RATIONAL=5)
+            buf += le16(0x829A) + le16(5) + le32(1) + le32(expOff)
+            // FNumber (0x829D, RATIONAL=5)
+            buf += le16(0x829D) + le16(5) + le32(1) + le32(fnOff)
+            // ISOSpeedRatings (0x8827, SHORT=3, inline)
+            buf += le16(0x8827) + le16(3) + le32(1) + le16(400) + le16(0)
+            // DateTimeOriginal (0x9003, ASCII=2)
+            buf += le16(0x9003) + le16(2) + le32(UInt32(dateBytes.count)) + le32(dateOff)
+            // FocalLength (0x920A, RATIONAL=5)
+            buf += le16(0x920A) + le16(5) + le32(1) + le32(focalOff)
+            // LensModel (0xA434, ASCII=2)
+            buf += le16(0xA434) + le16(2) + le32(UInt32(lensBytes.count)) + le32(lensOff)
+            buf += le32(0)
+            buf += exposureBytes + fNumberBytes + dateBytes + focalBytes + lensBytes
+            return Data(buf)
+        }
+
+        let tiff = buildTIFF()
+        let dir = try temporaryDirectory()
+
+        // 1. JPEG with APP1 EXIF
+        let baseJPG = try Data(contentsOf: fixture("sample.jpg"))
+        var app1 = Data([0x45, 0x78, 0x69, 0x66, 0x00, 0x00]) + tiff
+        let app1Len = app1.count + 2
+        app1.insert(contentsOf: [0xFF, 0xE1, UInt8(app1Len >> 8), UInt8(app1Len & 0xFF)], at: 0)
+        var jpgData = Data(baseJPG.prefix(2))
+        jpgData.append(app1)
+        jpgData.append(baseJPG.dropFirst(2))
+        let jpgURL = dir.appendingPathComponent("exif.jpg")
+        try jpgData.write(to: jpgURL)
+        let decodedJPG = try ImageDecoder.decode(jpgURL)
+        try expectEqual(decodedJPG.metadata.camera, "Nikon Z6 II")
+        try expectEqual(decodedJPG.metadata.lens, "NIKKOR Z 50mm f/1.8 S")
+        try expectEqual(decodedJPG.metadata.shutterSpeed, "1/250 s")
+        try expectEqual(decodedJPG.metadata.aperture, "f/2.8")
+        try expectEqual(decodedJPG.metadata.iso, "ISO 400")
+        try expectEqual(decodedJPG.metadata.focalLength, "50 mm")
+        try expectEqual(decodedJPG.metadata.dateTaken, "2026-05-14 18:32:10")
+        try expectEqual(decodedJPG.metadata.exposureSummary, "f/2.8 · 1/250 s · ISO 400 · 50 mm")
+        // Verify max 3 slots cap
+        let capped = decodedJPG.metadata.lines(for: [.fileName, .camera, .exposure, .lens])
+        try expectEqual(capped, ["exif.jpg", "Nikon Z6 II", "f/2.8 · 1/250 s · ISO 400 · 50 mm"])
+
+        // 2. WebP with EXIF chunk
+        let baseWebP = try Data(contentsOf: fixture("sample.webp"))
+        var webpBody = Data("WEBPVP8X".utf8)
+        webpBody.append(contentsOf: le32(10))
+        webpBody.append(contentsOf: [8, 0, 0, 0, 15, 0, 0, 11, 0, 0])
+        webpBody.append(baseWebP.dropFirst(12))
+        webpBody.append(Data("EXIF".utf8))
+        webpBody.append(contentsOf: le32(UInt32(tiff.count)))
+        webpBody.append(tiff)
+        if tiff.count % 2 == 1 { webpBody.append(0) }
+        var webpData = Data("RIFF".utf8)
+        webpData.append(contentsOf: le32(UInt32(webpBody.count)))
+        webpData.append(webpBody)
+        let webpURL = dir.appendingPathComponent("exif.webp")
+        try webpData.write(to: webpURL)
+        let decodedWebP = try ImageDecoder.decode(webpURL)
+        try expectEqual(decodedWebP.metadata.camera, "Nikon Z6 II")
+        try expectEqual(decodedWebP.metadata.iso, "ISO 400")
+
+        // 3. PNG with eXIf chunk before IEND
+        let basePNG = try Data(contentsOf: fixture("sample.png"))
+        let iendSize = 12 // 4 len + 4 "IEND" + 4 crc
+        var pngData = Data(basePNG.prefix(basePNG.count - iendSize))
+        pngData.append(contentsOf: be32(UInt32(tiff.count)))
+        pngData.append(Data("eXIf".utf8))
+        pngData.append(tiff)
+        pngData.append(contentsOf: [0, 0, 0, 0]) // dummy CRC (stb_image ignores CRC on ancillary chunks)
+        pngData.append(basePNG.suffix(iendSize))
+        let pngURL = dir.appendingPathComponent("exif.png")
+        try pngData.write(to: pngURL)
+        let decodedPNG = try ImageDecoder.decode(pngURL)
+        try expectEqual(decodedPNG.metadata.camera, "Nikon Z6 II")
+        try expectEqual(decodedPNG.metadata.aperture, "f/2.8")
+
+        // 4. EXIF-less PNG fallback when only EXIF slots are selected
+        let plainPNG = try ImageDecoder.decode(fixture("sample.png"))
+        try expectEqual(plainPNG.metadata.lines(for: [.camera, .lens, .exposure]), ["sample.png", "16 × 12"])
+        try expectEqual(plainPNG.metadata.lines(for: [.none, .none, .none]), [])
+    }
+
+    func testCursorAnchoredIncrementalZoom() throws {
+        var viewport = PhotoViewport()
+        viewport.setImage(pixels: CGSize(width: 4000, height: 3000))
+        viewport.update(size: CGSize(width: 1000, height: 750), backingScale: 2)
+
+        let anchor = CGPoint(x: 720, y: 210)
+        let initialRect = viewport.imageRect
+        let expectedU = (anchor.x - initialRect.minX) / initialRect.width
+        let expectedV = (anchor.y - initialRect.minY) / initialRect.height
+
+        for scale in [1.0, 1.5, 2.25, 1.75] as [CGFloat] {
+            viewport.zoom(at: anchor, scale: scale)
+            let rect = viewport.imageRect
+            let actualU = (anchor.x - rect.minX) / rect.width
+            let actualV = (anchor.y - rect.minY) / rect.height
+            let tolX = 1.0 / rect.width + 0.001
+            let tolY = 1.0 / rect.height + 0.001
+            try expectTrue(abs(actualU - expectedU) <= tolX)
+            try expectTrue(abs(actualV - expectedV) <= tolY)
+        }
+    }
 }
 
 @main
@@ -322,7 +483,9 @@ struct TestRunner {
             ("testMissingAndUnsupportedFiles", { try $0.testMissingAndUnsupportedFiles() }),
             ("testCustomZoomScaleAndMinimapCentering", { try $0.testCustomZoomScaleAndMinimapCentering() }),
             ("testAllLanguagesPresentAndAllPhrasesTranslated", { try $0.testAllLanguagesPresentAndAllPhrasesTranslated() }),
-            ("testOSLanguageResolutionAndFallback", { try $0.testOSLanguageResolutionAndFallback() })
+            ("testOSLanguageResolutionAndFallback", { try $0.testOSLanguageResolutionAndFallback() }),
+            ("testExifMetadataExtractionAndOverlayLines", { try $0.testExifMetadataExtractionAndOverlayLines() }),
+            ("testCursorAnchoredIncrementalZoom", { try $0.testCursorAnchoredIncrementalZoom() })
         ]
         var failures = 0
         for (name, check) in checks {

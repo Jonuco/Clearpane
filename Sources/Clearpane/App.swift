@@ -41,8 +41,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appItem.submenu = appMenu; main.addItem(appItem)
         let fileItem = NSMenuItem(); let file = NSMenu(title: L10n.string(.menuFile))
         let open = file.addItem(withTitle: L10n.string(.menuOpenPhoto), action: #selector(ViewerController.openPanel), keyEquivalent: "o"); open.target = viewer
+        let reveal = file.addItem(withTitle: L10n.string(.menuRevealInFinder), action: #selector(ViewerController.revealInFinder), keyEquivalent: "r")
+        reveal.keyEquivalentModifierMask = [.command, .shift]; reveal.target = viewer
+        file.addItem(.separator())
         file.addItem(withTitle: L10n.string(.menuCloseWindow), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         fileItem.submenu = file; main.addItem(fileItem)
+        let editItem = NSMenuItem(); let edit = NSMenu(title: L10n.string(.menuEdit))
+        let copy = edit.addItem(withTitle: L10n.string(.menuCopyImage), action: #selector(ViewerController.copyImage), keyEquivalent: "c"); copy.target = viewer
+        editItem.submenu = edit; main.addItem(editItem)
         let viewItem = NSMenuItem(); let view = NSMenu(title: L10n.string(.menuView))
         let zoomIn = view.addItem(withTitle: L10n.string(.menuZoomIn), action: #selector(ViewerController.zoomIn), keyEquivalent: "+"); zoomIn.target = viewer
         let zoomOut = view.addItem(withTitle: L10n.string(.menuZoomOut), action: #selector(ViewerController.zoomOut), keyEquivalent: "-"); zoomOut.target = viewer
@@ -50,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let actual = view.addItem(withTitle: L10n.string(.menuActualSize), action: #selector(ViewerController.zoomActualSize), keyEquivalent: "1"); actual.target = viewer
         let defZoom = view.addItem(withTitle: L10n.string(.menuDefaultZoom), action: #selector(ViewerController.zoomDefaultLevel), keyEquivalent: "2"); defZoom.target = viewer
         view.addItem(.separator())
+        let info = view.addItem(withTitle: L10n.string(.menuToggleInfoOverlay), action: #selector(ViewerController.toggleInfoOverlay), keyEquivalent: "i"); info.target = viewer
         let fade = view.addItem(withTitle: L10n.string(.menuToggleFade), action: #selector(ViewerController.toggleFade), keyEquivalent: "d"); fade.target = viewer
         let full = view.addItem(withTitle: L10n.string(.menuToggleFullScreen), action: #selector(ViewerController.toggleFullScreen), keyEquivalent: "f")
         full.keyEquivalentModifierMask = [.control, .command]; full.target = viewer

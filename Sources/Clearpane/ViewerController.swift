@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 import ViewerCore
 
 @MainActor
-final class ViewerController: NSWindowController {
+final class ViewerController: NSWindowController, NSMenuItemValidation, NSWindowDelegate {
     let canvas = PhotoCanvas(frame: .zero)
     private var index: FolderIndex?
     private let queue: OperationQueue = {
@@ -20,46 +20,119 @@ final class ViewerController: NSWindowController {
     private var preloadOperations: [URL: Operation] = [:]
     private var settingsController: SettingsWindowController?
     private var photoStatus = ""
+    private var currentMetadata: PhotoMetadata?
+
     private let status = NSTextField(labelWithString: L10n.string(.statusNoPhotoSelected))
     private let count = NSTextField(labelWithString: "—")
     private var openButton: NSButton!
+    private var revealInFinderButton: NSButton!
     private var previousButton: NSButton!
     private var nextButton: NSButton!
-    private var fadeButton: NSButton!
+    private var infoButton: NSButton!
     private var fullScreenButton: NSButton!
     private var settingsButton: NSButton!
+
+    private let toolbarContainer = NSVisualEffectView(frame: .zero)
+    private var canvasBottomToBarConstraint: NSLayoutConstraint!
+    private var canvasBottomToContentConstraint: NSLayoutConstraint!
+
     private let zoomOverlay = ZoomOverlayView(frame: .zero)
     private let minimap = MinimapView(frame: .zero)
-    private var fadeEnabled: Bool {
-        get { !UserDefaults.standard.bool(forKey: "disableFade") }
-        set { UserDefaults.standard.set(!newValue, forKey: "disableFade") }
-    }
+    private let infoOverlay = InfoOverlayView(frame: .zero)
+    private let loadingIndicator = LoadingIndicatorView(frame: .zero)
+
+    nonisolated(unsafe) private var mouseMonitor: Any?
+    nonisolated(unsafe) private var toolbarHideTimer: Timer?
+    private var copyStatusTimer: Timer?
+    private var lastMouseLocation: CGPoint?
+    private var toolbarAutoHideActive = false
+    private var isFullScreen = false
+    private var lastNavigationDirection = 1
+    private var shouldAutoHideToolbar: Bool { ViewerSettings.shared.autoHideToolbar && isFullScreen }
+
     init() {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 720),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1000, height: 720),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
         window.title = "Clearpane"
         window.minSize = NSSize(width: 540, height: 360)
         window.backgroundColor = NSColor(calibratedWhite: 0.055, alpha: 1)
         window.appearance = NSAppearance(named: .darkAqua)
         window.collectionBehavior = [.fullScreenPrimary]
         window.isReleasedWhenClosed = false
+        window.acceptsMouseMovedEvents = true
         super.init(window: window)
+        window.delegate = self
         buildContent()
+        setupCanvasCallbacks()
+        setupMouseMonitor()
+        ViewerSettings.shared.onSettingsChanged = { [weak self] in
+            self?.handleSettingsChanged()
+        }
+        applyToolbarAutoHideMode(initial: true)
+        updateInfoOverlay()
+        window.center()
+        window.makeFirstResponder(canvas)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unsupported") }
+
+    deinit {
+        if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
+        toolbarHideTimer?.invalidate()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if let mouseMonitor {
+            NSEvent.removeMonitor(mouseMonitor)
+            self.mouseMonitor = nil
+        }
+        toolbarHideTimer?.invalidate()
+        toolbarHideTimer = nil
+        copyStatusTimer?.invalidate()
+        copyStatusTimer = nil
+    }
+
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        isFullScreen = true
+        applyToolbarAutoHideMode(initial: false)
+    }
+
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        isFullScreen = true
+        applyToolbarAutoHideMode(initial: false)
+    }
+
+    func windowWillExitFullScreen(_ notification: Notification) {
+        isFullScreen = false
+        applyToolbarAutoHideMode(initial: false)
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        isFullScreen = false
+        applyToolbarAutoHideMode(initial: false)
+    }
+
+    private func setupCanvasCallbacks() {
         canvas.onOpen = { [weak self] in self?.open($0) }
         canvas.onNavigate = { [weak self] in self?.navigate($0) }
         canvas.onFullScreen = { [weak self] in self?.toggleFullScreen() }
         canvas.onZoomChanged = { [weak self] in self?.zoomChanged($0) }
         canvas.onViewportChanged = { [weak self] in self?.updateZoomUI() }
         canvas.onDefaultZoomScale = { ViewerSettings.shared.defaultZoomScale }
+        canvas.onToggleInfoOverlay = { [weak self] in self?.toggleInfoOverlay() }
+        canvas.onCopyImage = { [weak self] in self?.copyImage() }
+        canvas.onRevealInFinder = { [weak self] in self?.revealInFinder() }
+        canvas.isInfoOverlayVisible = { ViewerSettings.shared.infoOverlayVisible }
         zoomOverlay.onZoomIn = { [weak self] in self?.zoomIn() }
         zoomOverlay.onZoomOut = { [weak self] in self?.zoomOut() }
         zoomOverlay.onResetZoom = { [weak self] in self?.resetZoom() }
         minimap.onPanToNormalizedCenter = { [weak self] in self?.canvas.panToNormalizedCenter($0) }
-        ViewerSettings.shared.onSettingsChanged = { [weak self] in self?.schedulePreload() }
-        window.center()
-        window.makeFirstResponder(canvas)
     }
-    required init?(coder: NSCoder) { fatalError("init(coder:) is unsupported") }
+
     private func button(_ symbol: String, _ title: String, _ action: Selector) -> NSButton {
         let button = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: title)!, target: self, action: action)
         button.bezelStyle = .texturedRounded
@@ -67,43 +140,214 @@ final class ViewerController: NSWindowController {
         button.setAccessibilityLabel(title)
         return button
     }
+
     private func buildContent() {
         guard let content = window?.contentView else { return }
+
         openButton = button("folder", L10n.string(.toolbarOpenPhotoTooltip), #selector(openPanel))
+        revealInFinderButton = button("arrow.up.forward.square", L10n.string(.toolbarRevealInFinderTooltip), #selector(revealInFinder))
         previousButton = button("chevron.left", L10n.string(.toolbarPreviousPhotoTooltip), #selector(previousPhoto))
         nextButton = button("chevron.right", L10n.string(.toolbarNextPhotoTooltip), #selector(nextPhoto))
-        fadeButton = button("circle.lefthalf.filled", L10n.string(.toolbarToggleFadeTooltip), #selector(toggleFade))
-        fadeButton.setButtonType(.toggle)
-        fadeButton.state = fadeEnabled ? .on : .off
+
+        infoButton = button("info.circle", L10n.string(.toolbarInfoOverlayTooltip), #selector(toggleInfoOverlay))
+        infoButton.setButtonType(.toggle)
+        infoButton.state = ViewerSettings.shared.infoOverlayVisible ? .on : .off
+
         fullScreenButton = button("arrow.up.left.and.arrow.down.right", L10n.string(.toolbarFullScreenTooltip), #selector(toggleFullScreen))
         settingsButton = button("gearshape", L10n.string(.toolbarSettingsTooltip), #selector(openSettings))
+
         status.font = .systemFont(ofSize: 11)
         status.textColor = .secondaryLabelColor
         status.lineBreakMode = .byTruncatingMiddle
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        status.setContentHuggingPriority(.init(1), for: .horizontal)
+
         count.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         count.textColor = .secondaryLabelColor
         count.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let bar = NSStackView(views: [openButton, previousButton, nextButton, count, status, fadeButton, fullScreenButton, settingsButton])
-        bar.orientation = .horizontal; bar.spacing = 10
+
+        let bar = NSStackView(views: [
+            openButton,
+            revealInFinderButton,
+            previousButton,
+            nextButton,
+            count,
+            status,
+            infoButton,
+            fullScreenButton,
+            settingsButton,
+        ])
+        bar.orientation = .horizontal
+        bar.alignment = .centerY
+        bar.spacing = 10
+        bar.translatesAutoresizingMaskIntoConstraints = false
+
+        toolbarContainer.material = .windowBackground
+        toolbarContainer.blendingMode = .withinWindow
+        toolbarContainer.state = .active
+        toolbarContainer.wantsLayer = true
+        toolbarContainer.addSubview(bar)
+
         zoomOverlay.isHidden = true
         minimap.isHidden = true
-        [canvas, zoomOverlay, minimap, bar].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; content.addSubview($0) }
+        infoOverlay.isHidden = true
+
+        [canvas, infoOverlay, loadingIndicator, zoomOverlay, minimap, toolbarContainer].forEach {
+            $0.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview($0)
+        }
+
+        canvasBottomToBarConstraint = canvas.bottomAnchor.constraint(equalTo: toolbarContainer.topAnchor)
+        canvasBottomToContentConstraint = canvas.bottomAnchor.constraint(equalTo: content.bottomAnchor)
+
         NSLayoutConstraint.activate([
-            canvas.leadingAnchor.constraint(equalTo: content.leadingAnchor), canvas.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            canvas.topAnchor.constraint(equalTo: content.topAnchor), canvas.bottomAnchor.constraint(equalTo: bar.topAnchor, constant: -8),
+            canvas.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            canvas.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            canvas.topAnchor.constraint(equalTo: content.topAnchor),
+            canvasBottomToBarConstraint,
+
+            infoOverlay.topAnchor.constraint(equalTo: canvas.topAnchor, constant: 16),
+            infoOverlay.leadingAnchor.constraint(equalTo: canvas.leadingAnchor, constant: 16),
+
+            loadingIndicator.centerXAnchor.constraint(equalTo: canvas.centerXAnchor),
+            loadingIndicator.centerYAnchor.constraint(equalTo: canvas.centerYAnchor),
+
             zoomOverlay.centerXAnchor.constraint(equalTo: canvas.centerXAnchor),
             zoomOverlay.bottomAnchor.constraint(equalTo: canvas.bottomAnchor, constant: -18),
+
             minimap.trailingAnchor.constraint(equalTo: canvas.trailingAnchor, constant: -16),
             minimap.bottomAnchor.constraint(equalTo: canvas.bottomAnchor, constant: -16),
             minimap.widthAnchor.constraint(equalToConstant: 160),
             minimap.heightAnchor.constraint(equalToConstant: 116),
-            bar.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 14),
-            bar.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -14),
-            bar.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -10), bar.heightAnchor.constraint(equalToConstant: 28)
+
+            toolbarContainer.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            toolbarContainer.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            toolbarContainer.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            toolbarContainer.heightAnchor.constraint(equalToConstant: 44),
+
+            bar.leadingAnchor.constraint(equalTo: toolbarContainer.leadingAnchor, constant: 14),
+            bar.trailingAnchor.constraint(equalTo: toolbarContainer.trailingAnchor, constant: -14),
+            bar.centerYAnchor.constraint(equalTo: toolbarContainer.centerYAnchor),
+            bar.heightAnchor.constraint(equalToConstant: 28),
         ])
+
         updateControls()
     }
+
+    // MARK: - Settings & Toolbar Auto-Hide
+
+    private func handleSettingsChanged() {
+        schedulePreload()
+        updateInfoOverlay()
+        applyToolbarAutoHideMode(initial: false)
+        if ViewerSettings.shared.photoTransition == .none {
+            canvas.stopAnimation()
+        }
+    }
+
+    private func setupMouseMonitor() {
+        mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
+            guard let self, let window = self.window, event.window === window else { return event }
+            let loc = event.locationInWindow
+            let moved: Bool
+            if let last = self.lastMouseLocation {
+                moved = hypot(loc.x - last.x, loc.y - last.y) >= 2.0
+            } else {
+                moved = true
+            }
+            if moved {
+                self.lastMouseLocation = loc
+                if self.shouldAutoHideToolbar {
+                    self.revealToolbarTemporarily()
+                }
+            }
+            return event
+        }
+    }
+
+    private func applyToolbarAutoHideMode(initial: Bool) {
+        let autoHide = shouldAutoHideToolbar
+        guard initial || autoHide != toolbarAutoHideActive else { return }
+        toolbarAutoHideActive = autoHide
+
+        if autoHide {
+            canvasBottomToBarConstraint.isActive = false
+            canvasBottomToContentConstraint.isActive = true
+            toolbarContainer.material = .hudWindow
+            toolbarContainer.layer?.borderWidth = 0.5
+            toolbarContainer.layer?.borderColor = NSColor.white.withAlphaComponent(0.12).cgColor
+            if initial {
+                toolbarContainer.alphaValue = 0
+                toolbarContainer.isHidden = true
+            } else {
+                revealToolbarTemporarily()
+            }
+        } else {
+            toolbarHideTimer?.invalidate()
+            toolbarHideTimer = nil
+            canvasBottomToContentConstraint.isActive = false
+            canvasBottomToBarConstraint.isActive = true
+            toolbarContainer.material = .windowBackground
+            toolbarContainer.layer?.borderWidth = 0
+            toolbarContainer.isHidden = false
+            toolbarContainer.alphaValue = 1
+        }
+    }
+
+    private func revealToolbarTemporarily() {
+        guard shouldAutoHideToolbar else { return }
+        toolbarHideTimer?.invalidate()
+        toolbarContainer.isHidden = false
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if reduceMotion {
+            toolbarContainer.alphaValue = 1
+        } else {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.18
+                toolbarContainer.animator().alphaValue = 1
+            }
+        }
+        scheduleToolbarHide()
+    }
+
+    private func scheduleToolbarHide() {
+        toolbarHideTimer?.invalidate()
+        let timer = Timer(timeInterval: 2.2, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.hideToolbarIfAppropriate()
+            }
+        }
+        toolbarHideTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func hideToolbarIfAppropriate() {
+        guard shouldAutoHideToolbar, let window else { return }
+        let locInWindow = window.mouseLocationOutsideOfEventStream
+        let locInBar = toolbarContainer.convert(locInWindow, from: nil)
+        if toolbarContainer.bounds.contains(locInBar) {
+            scheduleToolbarHide()
+            return
+        }
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if reduceMotion {
+            toolbarContainer.alphaValue = 0
+            toolbarContainer.isHidden = true
+        } else {
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = 0.22
+                toolbarContainer.animator().alphaValue = 0
+            }, completionHandler: { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self, self.shouldAutoHideToolbar, self.toolbarContainer.alphaValue == 0 else { return }
+                    self.toolbarContainer.isHidden = true
+                }
+            })
+        }
+    }
+
+    // MARK: - Loading & Navigation
+
     @objc func openPanel() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
@@ -114,34 +358,47 @@ final class ViewerController: NSWindowController {
             if response == .OK, let url = panel.url { self?.open(url) }
         }
     }
+
     func open(_ url: URL) {
         showWindow(nil); window?.makeKeyAndOrderFront(nil)
         generation += 1
+        lastNavigationDirection = 1
         let request = generation
         queue.cancelAllOperations()
         preloadOperations.removeAll()
         preloadCache.removeAll()
         canvas.prepareForLoading()
+        loadingIndicator.startLoading()
+        currentMetadata = nil
+        updateInfoOverlay()
         index = nil; updateControls(); status.stringValue = L10n.string(.statusReadingFolder)
         queue.addOperation { [weak self] in
             let result = Result { try FolderIndex(opening: url) }
             Task { @MainActor [weak self] in
                 guard let self, self.generation == request else { return }
                 switch result {
-                case .success(let folder): self.index = folder; self.load()
-                case .failure(let error): self.canvas.showError(error.localizedDescription); self.status.stringValue = L10n.string(.statusCannotOpenFolder)
+                case .success(let folder):
+                    self.index = folder
+                    self.load()
+                case .failure(let error):
+                    self.loadingIndicator.stopLoading()
+                    self.canvas.showError(error.localizedDescription)
+                    self.status.stringValue = L10n.string(.statusCannotOpenFolder)
                 }
                 self.updateControls()
             }
         }
     }
+
     func navigate(_ offset: Int) {
         guard var folder = index else { return }
         let old = folder.position
         folder.move(offset)
         guard old != folder.position else { return }
+        lastNavigationDirection = offset >= 0 ? 1 : -1
         index = folder; load()
     }
+
     private func load() {
         guard let folder = index else { return }
         generation += 1
@@ -157,6 +414,7 @@ final class ViewerController: NSWindowController {
             schedulePreload()
             return
         }
+        loadingIndicator.startLoading()
         status.stringValue = L10n.format(.statusLoadingFileFormat, url.lastPathComponent)
         let op = BlockOperation { [weak self] in
             let result = autoreleasepool { Result { try ImageDecoder.decode(url) } }
@@ -167,6 +425,9 @@ final class ViewerController: NSWindowController {
                     self.presentDecoded(decoded, url: url)
                     self.schedulePreload()
                 case .failure(let error):
+                    self.loadingIndicator.stopLoading()
+                    self.currentMetadata = nil
+                    self.updateInfoOverlay()
                     self.canvas.showError("\(url.lastPathComponent)\n\(error.localizedDescription)")
                     self.status.stringValue = L10n.format(.statusCannotDecodeFileFormat, url.lastPathComponent)
                 }
@@ -176,15 +437,37 @@ final class ViewerController: NSWindowController {
         op.queuePriority = .veryHigh
         queue.addOperation(op)
     }
+
     private func presentDecoded(_ decoded: DecodedImage, url: URL) {
-        let fade = fadeEnabled && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        canvas.show(decoded.image, originalSize: CGSize(width: decoded.originalWidth, height: decoded.originalHeight), fade: fade)
+        loadingIndicator.stopLoading()
+        let transition: PhotoTransition = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            ? .none
+            : ViewerSettings.shared.photoTransition
+        canvas.show(
+            decoded.image,
+            originalSize: CGSize(width: decoded.originalWidth, height: decoded.originalHeight),
+            transition: transition,
+            direction: lastNavigationDirection
+        )
         canvas.setAccessibilityLabel(url.lastPathComponent)
+        currentMetadata = decoded.metadata
+        updateInfoOverlay()
         photoStatus = "\(url.lastPathComponent)  ·  \(decoded.originalWidth) × \(decoded.originalHeight)"
         status.stringValue = photoStatus
         updateZoomUI()
         window?.makeFirstResponder(canvas)
     }
+
+    private func updateInfoOverlay() {
+        let visible = ViewerSettings.shared.infoOverlayVisible
+        infoButton.state = visible ? .on : .off
+        if visible, let metadata = currentMetadata {
+            infoOverlay.update(lines: metadata.lines(for: ViewerSettings.shared.overlaySlots))
+        } else {
+            infoOverlay.update(lines: [])
+        }
+    }
+
     private func preloadWindowURLs() -> [URL] {
         guard let folder = index else { return [] }
         let count = ViewerSettings.shared.preloadCount
@@ -193,6 +476,7 @@ final class ViewerController: NSWindowController {
         guard start < end else { return [] }
         return Array(folder.files[start..<end])
     }
+
     private func schedulePreload() {
         let targets = preloadWindowURLs()
         let targetSet = Set(targets)
@@ -221,6 +505,7 @@ final class ViewerController: NSWindowController {
             queue.addOperation(op)
         }
     }
+
     private func updateZoomUI() {
         let zoomed = canvas.isZoomed
         zoomOverlay.isHidden = !zoomed
@@ -235,6 +520,7 @@ final class ViewerController: NSWindowController {
             status.stringValue = photoStatus.isEmpty ? status.stringValue : photoStatus
         }
     }
+
     private func zoomChanged(_ zoomed: Bool) {
         detailRequest += 1
         detailOperation?.cancel()
@@ -266,31 +552,97 @@ final class ViewerController: NSWindowController {
         detailOperation = operation
         queue.addOperation(operation)
     }
+
     private func updateControls() {
+        let hasPhoto = index?.current != nil
+        revealInFinderButton.isEnabled = hasPhoto
         previousButton.isEnabled = (index?.position ?? 0) > 0
         nextButton.isEnabled = index.map { $0.position < $0.files.count - 1 } ?? false
         count.stringValue = index.map { "\($0.position + 1) / \($0.files.count)" } ?? "—"
     }
+
+    // MARK: - Actions & Menu Validation
+
     @objc func previousPhoto() { navigate(-1) }
     @objc func nextPhoto() { navigate(1) }
     @objc func toggleFullScreen() { window?.toggleFullScreen(nil) }
+
     @objc func toggleFade() {
-        fadeEnabled.toggle()
-        fadeButton.state = fadeEnabled ? .on : .off
-        if !fadeEnabled { canvas.stopAnimation() }
+        let next: PhotoTransition = ViewerSettings.shared.photoTransition == .none ? .fade : .none
+        ViewerSettings.shared.photoTransition = next
+        if next == .none { canvas.stopAnimation() }
+        settingsController?.syncFromSettings()
     }
+
+    @objc func toggleInfoOverlay() {
+        ViewerSettings.shared.infoOverlayVisible.toggle()
+        updateInfoOverlay()
+        settingsController?.syncFromSettings()
+    }
+
+    @objc func copyImage() {
+        guard let cgImage = canvas.copyableImage else { return }
+        let rep = NSBitmapImageRep(cgImage: cgImage)
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        var wrote = false
+        if let pngData = rep.representation(using: .png, properties: [:]) {
+            pb.setData(pngData, forType: .png)
+            wrote = true
+        }
+        if let tiffData = rep.representation(using: .tiff, properties: [:]) {
+            pb.setData(tiffData, forType: .tiff)
+            wrote = true
+        }
+        guard wrote else { return }
+
+        copyStatusTimer?.invalidate()
+        status.stringValue = L10n.string(.statusCopiedToClipboard)
+        let timer = Timer(timeInterval: 1.5, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.updateZoomUI()
+            }
+        }
+        copyStatusTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    @objc func revealInFinder() {
+        guard let url = index?.current else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
     @objc func openSettings() {
         if settingsController == nil {
             settingsController = SettingsWindowController()
         }
         settingsController?.showSettings()
     }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(copyImage):
+            return canvas.copyableImage != nil
+        case #selector(revealInFinder):
+            return index?.current != nil
+        case #selector(toggleInfoOverlay):
+            menuItem.state = ViewerSettings.shared.infoOverlayVisible ? .on : .off
+            return true
+        case #selector(toggleFade):
+            menuItem.state = ViewerSettings.shared.photoTransition != .none ? .on : .off
+            return true
+        default:
+            return true
+        }
+    }
+
     func applyLocalization() {
         let buttonMappings: [(NSButton, L10n.Key)] = [
             (openButton, .toolbarOpenPhotoTooltip),
+            (revealInFinderButton, .toolbarRevealInFinderTooltip),
             (previousButton, .toolbarPreviousPhotoTooltip),
             (nextButton, .toolbarNextPhotoTooltip),
-            (fadeButton, .toolbarToggleFadeTooltip),
+            (infoButton, .toolbarInfoOverlayTooltip),
             (fullScreenButton, .toolbarFullScreenTooltip),
             (settingsButton, .toolbarSettingsTooltip),
         ]
@@ -309,6 +661,7 @@ final class ViewerController: NSWindowController {
         minimap.applyLocalization()
         settingsController?.applyLocalization()
     }
+
     @objc func zoomIn() { canvas.zoomIn() }
     @objc func zoomOut() { canvas.zoomOut() }
     @objc func resetZoom() { canvas.resetZoom() }
