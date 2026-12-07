@@ -31,7 +31,8 @@ Most macOS image viewers rely on Apple's `ImageIO` / `CGImageSource` / Quick Loo
 
 ## Features
 
-- **Supported Formats:** Static **JPEG** (`.jpg`, `.jpeg`, `.jfif`), **PNG** (`.png`), **WebP** (`.webp`), **AVIF** (`.avif`), plus **BMP** (`.bmp`) and **TGA** (`.tga`).
+- **Supported Formats:** Static **JPEG** (`.jpg`, `.jpeg`, `.jfif`), **PNG** (`.png`), **WebP** (`.webp`), **AVIF** (`.avif`), plus **BMP** (`.bmp`) and **TGA** (`.tga`), including 10/12/16-bit depth.
+- **Color Management & HDR Support:** Honors embedded ICC profiles (JPEG, PNG `iCCP`, WebP `ICCP`, AVIF) and CICP tags (PNG `cICP`, AVIF `nclx`), plus ISO 21496-1 / Ultra HDR gain maps in JPEG and AVIF. Displays true Extended Dynamic Range (EDR) on HDR screens (configurable in Settings) and tone-maps cleanly to SDR displays.
 - **Accurate Geometry:** Applies EXIF orientation (JPEG & WebP) and AVIF container transforms (crop, rotation, mirror) before display.
 - **Natural Folder Browsing & Preloading:** Open one photo via `⌘O`, drag-and-drop, Finder **Open With → Clearpane**, or CLI; browse all supported images in the same folder in natural sort order (`photo2` before `photo10`) with configurable ahead-preloading (`0–10` photos).
 - **Detail Inspection & Cursor Zoom:** Click anywhere on a photo to zoom to your configured target zoom (`100%–800%`) anchored at the clicked pixel, or hold `⌘` and scroll to zoom smoothly at the cursor. Includes a floating zoom HUD, an interactive minimap, and bounded mouse panning.
@@ -101,7 +102,7 @@ AGENTS.md                 Contributor & coding-agent architectural contract
 ### Current Scope & Limitations
 
 - **Still images only:** HEIC, TIFF, RAW, GIF, and animated WebP/AVIF playback are out of scope (animated WebP/AVIF files may be rejected).
-- **Color space:** Preview output is 8-bit SDR sRGB. Embedded ICC profiles and HDR tone mapping are not supported yet, so wide-gamut or HDR photos may look different.
+- **Color space & HDR:** Supports sRGB, Display P3, Rec. 2020, BT.2100 PQ/HLG, embedded ICC profiles, and ISO 21496-1 / Ultra HDR gain maps. Untagged images without an ICC profile or CICP tag default to sRGB.
 - **Safety limits:** Maximum file size is **128 MiB**, maximum decoded area is **64 megapixels**, and maximum single dimension is **32,768 px**. Decoding very large images (especially AVIF) can still temporarily use several hundred MiB to over 1 GiB of RAM.
 - **Folder snapshot:** The folder file list is captured when opening a file; reopen a file to pick up newly added files.
 

@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import ImageIO
 import ViewerCore
 
 private final class ScratchSpace {
@@ -461,6 +462,334 @@ struct ViewerCoreTests {
             try expectTrue(abs(actualV - expectedV) <= tolY)
         }
     }
+
+    // MARK: - Color Management, HDR, and Gain Map Checks
+
+    private func be16(_ v: UInt16) -> [UInt8] { [UInt8(v >> 8), UInt8(v & 0xFF)] }
+    private func be32(_ v: UInt32) -> [UInt8] {
+        [UInt8((v >> 24) & 0xFF), UInt8((v >> 16) & 0xFF), UInt8((v >> 8) & 0xFF), UInt8(v & 0xFF)]
+    }
+    private func le32(_ v: UInt32) -> [UInt8] {
+        [UInt8(v & 0xFF), UInt8((v >> 8) & 0xFF), UInt8((v >> 16) & 0xFF), UInt8((v >> 24) & 0xFF)]
+    }
+
+    private func makeJPEG(width: Int, height: Int, rgb: (UInt8, UInt8, UInt8), quality: CGFloat = 1.0) throws -> Data {
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        for i in 0..<(width * height) {
+            pixels[i * 4 + 0] = rgb.0
+            pixels[i * 4 + 1] = rgb.1
+            pixels[i * 4 + 2] = rgb.2
+            pixels[i * 4 + 3] = 255
+        }
+        let provider = CGDataProvider(data: Data(pixels) as CFData)!
+        let img = CGImage(
+            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue).union(.byteOrder32Big),
+            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+        )!
+        let out = NSMutableData()
+        let dest = CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil)!
+        CGImageDestinationAddImage(dest, img, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        try expectTrue(CGImageDestinationFinalize(dest))
+        return out as Data
+    }
+
+    private func injectJPEGMarkers(_ jpeg: Data, markers: [Data]) -> Data {
+        var out = Data(jpeg.prefix(2))
+        for m in markers { out.append(m) }
+        out.append(jpeg.dropFirst(2))
+        return out
+    }
+
+    private func makeJPEGSegment(marker: UInt8, payload: Data) -> Data {
+        let len = UInt16(payload.count + 2)
+        var out = Data([0xFF, marker])
+        out.append(contentsOf: be16(len))
+        out.append(payload)
+        return out
+    }
+
+    private func crc32PNG(_ bytes: [UInt8]) -> UInt32 {
+        var c: UInt32 = 0xFFFF_FFFF
+        for b in bytes {
+            c ^= UInt32(b)
+            for _ in 0..<8 {
+                c = (c & 1) != 0 ? (0xEDB8_8320 ^ (c >> 1)) : (c >> 1)
+            }
+        }
+        return c ^ 0xFFFF_FFFF
+    }
+
+    private func makePNGChunk(type: String, payload: Data) -> Data {
+        var body = Array(type.utf8)
+        body.append(contentsOf: payload)
+        var out = Data(be32(UInt32(payload.count)))
+        out.append(contentsOf: body)
+        out.append(contentsOf: be32(crc32PNG(body)))
+        return out
+    }
+
+    private func zlibStoredCompress(_ data: Data) -> Data {
+        // Standard zlib header (CM=8, CINFO=7, FCHECK) + uncompressed deflate blocks + Adler-32
+        var out = Data([0x78, 0x01])
+        var offset = 0
+        let total = data.count
+        while offset < total || total == 0 {
+            let chunkLen = min(65535, total - offset)
+            let isFinal: UInt8 = (offset + chunkLen >= total) ? 1 : 0
+            out.append(isFinal)
+            let len16 = UInt16(chunkLen)
+            let nlen16 = ~len16
+            out.append(UInt8(len16 & 0xFF))
+            out.append(UInt8(len16 >> 8))
+            out.append(UInt8(nlen16 & 0xFF))
+            out.append(UInt8(nlen16 >> 8))
+            if chunkLen > 0 {
+                out.append(data[offset..<(offset + chunkLen)])
+            }
+            offset += chunkLen
+            if total == 0 { break }
+        }
+        var s1: UInt32 = 1
+        var s2: UInt32 = 0
+        for b in data {
+            s1 = (s1 + UInt32(b)) % 65521
+            s2 = (s2 + s1) % 65521
+        }
+        out.append(contentsOf: be32((s2 << 16) | s1))
+        return out
+    }
+
+    func testJPEGEmbeddedICCProfileAndPQHeadroom() throws {
+        let dir = try temporaryDirectory()
+
+        // 1. Multi-chunk Display P3 ICC profile
+        let p3ICC = CGColorSpace(name: CGColorSpace.displayP3)!.copyICCData()! as Data
+        let split = p3ICC.count / 2
+        let seg1Payload = Data("ICC_PROFILE\0".utf8) + Data([1, 2]) + p3ICC.prefix(split)
+        let seg2Payload = Data("ICC_PROFILE\0".utf8) + Data([2, 2]) + p3ICC.dropFirst(split)
+        let baseP3 = try makeJPEG(width: 16, height: 12, rgb: (220, 40, 40))
+        let p3JPEG = injectJPEGMarkers(baseP3, markers: [
+            makeJPEGSegment(marker: 0xE2, payload: seg1Payload),
+            makeJPEGSegment(marker: 0xE2, payload: seg2Payload),
+        ])
+        let p3URL = dir.appendingPathComponent("p3.jpg")
+        try p3JPEG.write(to: p3URL)
+        let decP3 = try ImageDecoder.decode(p3URL)
+        try expectTrue(!decP3.isHDR)
+        try expectTrue(decP3.image.colorSpace?.isWideGamutRGB == true)
+
+        // 2. BT.2100 PQ ICC: 203-nit white (raw ~148) -> headroom ~1.0; 1000-nit (raw ~192) -> headroom > 4.0
+        let pqICC = CGColorSpace(name: CGColorSpace.itur_2100_PQ)!.copyICCData()! as Data
+        let pqSeg = makeJPEGSegment(marker: 0xE2, payload: Data("ICC_PROFILE\0".utf8) + Data([1, 1]) + pqICC)
+
+        let base203 = try makeJPEG(width: 16, height: 12, rgb: (148, 148, 148))
+        let url203 = dir.appendingPathComponent("pq203.jpg")
+        try injectJPEGMarkers(base203, markers: [pqSeg]).write(to: url203)
+        let dec203 = try ImageDecoder.decode(url203)
+        try expectTrue(dec203.isHDR)
+        try expectLess(dec203.contentHeadroom, Float(1.15))
+
+        let base1000 = try makeJPEG(width: 16, height: 12, rgb: (192, 192, 192))
+        let url1000 = dir.appendingPathComponent("pq1000.jpg")
+        try injectJPEGMarkers(base1000, markers: [pqSeg]).write(to: url1000)
+        let dec1000 = try ImageDecoder.decode(url1000, maximumDimension: 8)
+        try expectTrue(dec1000.isHDR)
+        try expectGreater(dec1000.contentHeadroom, Float(4.0))
+        try expectEqual(dec1000.image.width, 8)
+        try expectEqual(dec1000.image.bitsPerComponent, 16)
+        try expectTrue(dec1000.image.bitmapInfo.contains(.floatComponents))
+        // Verify Float16 preview pixel exceeds 1.0 SDR white
+        let f16Data = dec1000.image.dataProvider!.data! as Data
+        let firstHalf = f16Data.withUnsafeBytes { $0.load(as: Float16.self) }
+        try expectGreater(Double(firstHalf), 3.0)
+    }
+
+    func testWebPEmbeddedICCProfile() throws {
+        let original = try Data(contentsOf: fixture("sample.webp"))
+        let p3ICC = CGColorSpace(name: CGColorSpace.displayP3)!.copyICCData()! as Data
+        var body = Data("WEBPVP8X".utf8)
+        body.append(contentsOf: le32(10))
+        body.append(contentsOf: [0x20, 0, 0, 0, 15, 0, 0, 11, 0, 0]) // ICC flag (bit 5)
+        body.append(Data("ICCP".utf8))
+        body.append(contentsOf: le32(UInt32(p3ICC.count)))
+        body.append(p3ICC)
+        if p3ICC.count % 2 == 1 { body.append(0) }
+        body.append(original.dropFirst(12))
+        var riff = Data("RIFF".utf8)
+        riff.append(contentsOf: le32(UInt32(body.count)))
+        riff.append(body)
+
+        let url = try temporaryDirectory().appendingPathComponent("p3.webp")
+        try riff.write(to: url)
+        let dec = try ImageDecoder.decode(url)
+        try expectTrue(!dec.isHDR)
+        try expectTrue(dec.image.colorSpace?.isWideGamutRGB == true)
+    }
+
+    func testPNGColorProfilesCICPAnd16Bit() throws {
+        let dir = try temporaryDirectory()
+        let basePNG = try Data(contentsOf: fixture("sample.png"))
+        // IHDR ends at byte 8 (sig) + 25 (IHDR chunk) = 33
+        let insertAt = 33
+
+        // 1. PNG with cICP (BT.2100 PQ) + cLLI (1000 nits) + iCCP (sRGB) -> cICP takes precedence per PNG spec
+        let srgbICC = CGColorSpace(name: CGColorSpace.sRGB)!.copyICCData()! as Data
+        var iccpPayload = Data("sRGB\0".utf8)
+        iccpPayload.append(0) // zlib compression
+        iccpPayload.append(zlibStoredCompress(srgbICC))
+        let cicpChunk = makePNGChunk(type: "cICP", payload: Data([9, 16, 0, 1]))
+        let clliChunk = makePNGChunk(type: "cLLI", payload: Data(be32(1000 * 10000) + be32(400 * 10000)))
+        let iccpChunk = makePNGChunk(type: "iCCP", payload: iccpPayload)
+
+        var pqPNG = Data(basePNG.prefix(insertAt))
+        pqPNG.append(cicpChunk)
+        pqPNG.append(clliChunk)
+        pqPNG.append(iccpChunk)
+        pqPNG.append(basePNG.dropFirst(insertAt))
+        let pqURL = dir.appendingPathComponent("pq.png")
+        try pqPNG.write(to: pqURL)
+        let decPQ = try ImageDecoder.decode(pqURL)
+        try expectTrue(decPQ.isHDR)
+        try expectTrue(CGColorSpaceIsPQBased(decPQ.image.colorSpace!))
+        try expectGreater(decPQ.contentHeadroom, Float(4.5))
+
+        // 2. PNG with iCCP Display P3 (no cICP)
+        let p3ICC = CGColorSpace(name: CGColorSpace.displayP3)!.copyICCData()! as Data
+        var p3Iccp = Data("Display P3\0".utf8)
+        p3Iccp.append(0)
+        p3Iccp.append(zlibStoredCompress(p3ICC))
+        var p3PNG = Data(basePNG.prefix(insertAt))
+        p3PNG.append(makePNGChunk(type: "iCCP", payload: p3Iccp))
+        p3PNG.append(basePNG.dropFirst(insertAt))
+        let p3URL = dir.appendingPathComponent("p3.png")
+        try p3PNG.write(to: p3URL)
+        let decP3 = try ImageDecoder.decode(p3URL)
+        try expectTrue(!decP3.isHDR)
+        try expectTrue(decP3.image.colorSpace?.isWideGamutRGB == true)
+
+        // 3. 16-bit PNG preserves 16 bpc
+        var raw16: [UInt16] = Array(repeating: 0, count: 4 * 4 * 4)
+        for i in 0..<16 { raw16[i * 4] = 40000; raw16[i * 4 + 3] = 65535 }
+        let data16 = raw16.withUnsafeBytes { Data($0) }
+        let img16 = CGImage(
+            width: 4, height: 4, bitsPerComponent: 16, bitsPerPixel: 64, bytesPerRow: 32,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue).union(.byteOrder16Little),
+            provider: CGDataProvider(data: data16 as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+        )!
+        let png16Out = NSMutableData()
+        let dest16 = CGImageDestinationCreateWithData(png16Out, "public.png" as CFString, 1, nil)!
+        CGImageDestinationAddImage(dest16, img16, nil)
+        try expectTrue(CGImageDestinationFinalize(dest16))
+        let url16 = dir.appendingPathComponent("16bit.png")
+        try (png16Out as Data).write(to: url16)
+        let dec16 = try ImageDecoder.decode(url16)
+        try expectEqual(dec16.image.bitsPerComponent, 16)
+    }
+
+    func testJPEGGainMapISO21496AndUltraHDR() throws {
+        let dir = try temporaryDirectory()
+        // Base 16x12 SDR white JPEG + 8x6 gain map JPEG (255 -> max gain = +2.0 EV -> 4.0x linear)
+        let baseJPG = try makeJPEG(width: 16, height: 12, rgb: (255, 255, 255))
+        let gmJPG = try makeJPEG(width: 8, height: 6, rgb: (255, 255, 255))
+
+        // Case A: ISO 21496-1 APP2 + EXIF orientation 6 (90 deg CW -> 12x16)
+        var isoPayload = Data("urn:iso:std:iso:ts:21496:-1\0".utf8)
+        isoPayload.append(contentsOf: be16(0)) // min_version
+        isoPayload.append(contentsOf: be16(0)) // writer_version
+        isoPayload.append(0x40) // multichannel=0, use_base_color_space=1
+        isoPayload.append(contentsOf: be32(0) + be32(1)) // baseHR = 0.0
+        isoPayload.append(contentsOf: be32(2) + be32(1)) // altHR = 2.0 (headroom 4.0)
+        isoPayload.append(contentsOf: be32(0) + be32(1)) // min = 0.0
+        isoPayload.append(contentsOf: be32(2) + be32(1)) // max = 2.0
+        isoPayload.append(contentsOf: be32(1) + be32(1)) // gamma = 1.0
+        isoPayload.append(contentsOf: be32(0) + be32(1)) // base_offset = 0.0
+        isoPayload.append(contentsOf: be32(0) + be32(1)) // alt_offset = 0.0
+        let gmWithISO = injectJPEGMarkers(gmJPG, markers: [makeJPEGSegment(marker: 0xE2, payload: isoPayload)])
+
+        let exif = Data([0x45, 0x78, 0x69, 0x66, 0, 0, 0x49, 0x49, 42, 0, 8, 0, 0, 0,
+                         1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0])
+        let primaryXMP = """
+        <?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
+        <x:xmpmeta xmlns:x="adobe:ns:meta/">
+        <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+        <rdf:Description rdf:about="" xmlns:Container="http://ns.google.com/photos/1.0/container/" xmlns:Item="http://ns.google.com/photos/1.0/container/item/">
+        <Container:Directory><rdf:Seq>
+        <rdf:li rdf:parseType="Resource"><Item:Semantic="Primary" Item:Mime="image/jpeg"/></rdf:li>
+        <rdf:li rdf:parseType="Resource"><Item:Semantic="GainMap" Item:Mime="image/jpeg" Item:Length="\(gmWithISO.count)"/></rdf:li>
+        </rdf:Seq></Container:Directory>
+        </rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>
+        """
+        let xmpSeg = makeJPEGSegment(marker: 0xE1, payload: Data("http://ns.adobe.com/xap/1.0/\0".utf8) + Data(primaryXMP.utf8))
+        var combinedISO = injectJPEGMarkers(baseJPG, markers: [makeJPEGSegment(marker: 0xE1, payload: exif), xmpSeg])
+        combinedISO.append(gmWithISO)
+        let isoURL = dir.appendingPathComponent("iso_gm.jpg")
+        try combinedISO.write(to: isoURL)
+        let decISO = try ImageDecoder.decode(isoURL)
+        try expectTrue(decISO.isHDR)
+        try expectEqual(decISO.image.width, 12)
+        try expectEqual(decISO.image.height, 16)
+        try expectEqual(decISO.image.bitsPerComponent, 16)
+        try expectTrue(decISO.image.bitmapInfo.contains(.floatComponents))
+        try expectTrue(abs(decISO.contentHeadroom - 4.0) < 0.05)
+        let isoPx = (decISO.image.dataProvider!.data! as Data).withUnsafeBytes { $0.load(as: Float16.self) }
+        try expectGreater(Double(isoPx), 3.5)
+
+        // Case B: Ultra HDR XMP hdrgm:GainMapMax="2.0"
+        let gmXMP = """
+        <?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
+        <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+        <rdf:Description rdf:about="" xmlns:hdrgm="http://ns.adobe.com/hdr-gain-map/1.0/" hdrgm:Version="1.0" hdrgm:GainMapMin="0.0" hdrgm:GainMapMax="2.0" hdrgm:Gamma="1.0" hdrgm:OffsetSDR="0.0" hdrgm:OffsetHDR="0.0" hdrgm:HDRCapacityMin="0.0" hdrgm:HDRCapacityMax="2.0"/>
+        </rdf:RDF></x:xmpmeta><?xpacket end="w"?>
+        """
+        let gmWithXMP = injectJPEGMarkers(gmJPG, markers: [
+            makeJPEGSegment(marker: 0xE1, payload: Data("http://ns.adobe.com/xap/1.0/\0".utf8) + Data(gmXMP.utf8))
+        ])
+        let xmpPrimary2 = primaryXMP.replacingOccurrences(of: "Item:Length=\"\(gmWithISO.count)\"", with: "Item:Length=\"\(gmWithXMP.count)\"")
+        var combinedXMP = injectJPEGMarkers(baseJPG, markers: [
+            makeJPEGSegment(marker: 0xE1, payload: Data("http://ns.adobe.com/xap/1.0/\0".utf8) + Data(xmpPrimary2.utf8))
+        ])
+        combinedXMP.append(gmWithXMP)
+        let xmpURL = dir.appendingPathComponent("uhdr_gm.jpg")
+        try combinedXMP.write(to: xmpURL)
+        let decXMP = try ImageDecoder.decode(xmpURL)
+        try expectTrue(decXMP.isHDR)
+        try expectTrue(abs(decXMP.contentHeadroom - 4.0) < 0.05)
+        let xmpPx = (decXMP.image.dataProvider!.data! as Data).withUnsafeBytes { $0.load(as: Float16.self) }
+        try expectGreater(Double(xmpPx), 3.5)
+    }
+
+    func testAVIF10BitAndHDRColorTags() throws {
+        let dir = try temporaryDirectory()
+        let baseAVIF = try Data(contentsOf: fixture("sample.avif"))
+        let nclxTag = Data("colrnclx".utf8)
+        guard let range = baseAVIF.range(of: nclxTag) else {
+            throw CheckFailure(description: "sample.avif missing colr nclx box")
+        }
+        let cpOffset = range.upperBound
+
+        // Patch to BT.2100 PQ (cp=9, tc=16, mc=6)
+        var pqAVIF = baseAVIF
+        pqAVIF.replaceSubrange(cpOffset..<(cpOffset + 4), with: Data([0, 9, 0, 16]))
+        let pqURL = dir.appendingPathComponent("pq.avif")
+        try pqAVIF.write(to: pqURL)
+        let decPQ = try ImageDecoder.decode(pqURL, maximumDimension: 8)
+        try expectTrue(decPQ.isHDR)
+        try expectEqual(decPQ.image.width, 8)
+        try expectEqual(decPQ.image.bitsPerComponent, 16)
+        try expectTrue(decPQ.image.bitmapInfo.contains(.floatComponents))
+
+        // Patch to BT.2100 HLG (cp=9, tc=18, mc=6)
+        var hlgAVIF = baseAVIF
+        hlgAVIF.replaceSubrange(cpOffset..<(cpOffset + 4), with: Data([0, 9, 0, 18]))
+        let hlgURL = dir.appendingPathComponent("hlg.avif")
+        try hlgAVIF.write(to: hlgURL)
+        let decHLG = try ImageDecoder.decode(hlgURL, maximumDimension: nil)
+        try expectTrue(decHLG.isHDR)
+        try expectTrue(CGColorSpaceIsHLGBased(decHLG.image.colorSpace!))
+    }
 }
 
 @main
@@ -485,7 +814,12 @@ struct TestRunner {
             ("testAllLanguagesPresentAndAllPhrasesTranslated", { try $0.testAllLanguagesPresentAndAllPhrasesTranslated() }),
             ("testOSLanguageResolutionAndFallback", { try $0.testOSLanguageResolutionAndFallback() }),
             ("testExifMetadataExtractionAndOverlayLines", { try $0.testExifMetadataExtractionAndOverlayLines() }),
-            ("testCursorAnchoredIncrementalZoom", { try $0.testCursorAnchoredIncrementalZoom() })
+            ("testCursorAnchoredIncrementalZoom", { try $0.testCursorAnchoredIncrementalZoom() }),
+            ("testJPEGEmbeddedICCProfileAndPQHeadroom", { try $0.testJPEGEmbeddedICCProfileAndPQHeadroom() }),
+            ("testWebPEmbeddedICCProfile", { try $0.testWebPEmbeddedICCProfile() }),
+            ("testPNGColorProfilesCICPAnd16Bit", { try $0.testPNGColorProfilesCICPAnd16Bit() }),
+            ("testJPEGGainMapISO21496AndUltraHDR", { try $0.testJPEGGainMapISO21496AndUltraHDR() }),
+            ("testAVIF10BitAndHDRColorTags", { try $0.testAVIF10BitAndHDRColorTags() })
         ]
         var failures = 0
         for (name, check) in checks {
