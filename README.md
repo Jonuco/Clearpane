@@ -2,6 +2,19 @@
 
 A lightweight, native Swift/AppKit still-photo viewer for **macOS 15.0+** (including 15.8), built as a Universal binary for both **Intel (`x86_64`)** and **Apple Silicon (`arm64`)** Macs.
 
+## Screenshots
+
+### Viewer & Customizable Info Overlay
+![Clearpane main viewer showing an AVIF photo with the top-left Info Overlay and bottom toolbar](docs/screenshots/viewer.png)
+
+### Detail Zoom (200%) with Floating HUD & Interactive Minimap
+![Clearpane zoomed in at 200% showing full-resolution detail, the floating zoom HUD, and the interactive minimap](docs/screenshots/zoom.png)
+
+### Settings (General & Info Overlay)
+| General | Info Overlay |
+| :---: | :---: |
+| ![Clearpane Settings General tab](docs/screenshots/settings-general.png) | ![Clearpane Settings Info Overlay tab](docs/screenshots/settings-overlay.png) |
+
 ## Project Idea & Philosophy
 
 Most macOS image viewers rely on Apple's `ImageIO` / `CGImageSource` / Quick Look / GPU-accelerated decoding pipelines. On older Intel Macs (including systems running OpenCore Legacy Patcher or affected by legacy GPU driver quirks), or when you simply want a minimal, predictable, zero-bloat viewer for inspecting still photos, system decoders can introduce unexpected driver issues, heavy background services, or opaque caching.
@@ -20,9 +33,13 @@ Most macOS image viewers rely on Apple's `ImageIO` / `CGImageSource` / Quick Loo
 
 - **Supported Formats:** Static **JPEG** (`.jpg`, `.jpeg`, `.jfif`), **PNG** (`.png`), **WebP** (`.webp`), **AVIF** (`.avif`), plus **BMP** (`.bmp`) and **TGA** (`.tga`).
 - **Accurate Geometry:** Applies EXIF orientation (JPEG & WebP) and AVIF container transforms (crop, rotation, mirror) before display.
-- **Natural Folder Browsing:** Open one photo via `⌘O`, drag-and-drop, Finder **Open With → Clearpane**, or CLI; browse all supported images in the same folder in natural sort order (`photo2` before `photo10`).
-- **Click-to-100% Detail Inspection:** Click anywhere on a photo to zoom to 100% anchored at the clicked pixel, drag to pan within image bounds, and click again (or press `Esc`) to return to fit-to-window.
-- **Optional Cross-Dissolve:** Toggle a 220 ms fade transition (`⌘D`, persisted in preferences). Automatically disabled when macOS **Reduce Motion** is enabled.
+- **Natural Folder Browsing & Preloading:** Open one photo via `⌘O`, drag-and-drop, Finder **Open With → Clearpane**, or CLI; browse all supported images in the same folder in natural sort order (`photo2` before `photo10`) with configurable ahead-preloading (`0–10` photos).
+- **Detail Inspection & Cursor Zoom:** Click anywhere on a photo to zoom to your configured target zoom (`100%–800%`) anchored at the clicked pixel, or hold `⌘` and scroll to zoom smoothly at the cursor. Includes a floating zoom HUD, an interactive minimap, and bounded mouse panning.
+- **Lightroom-Style Info Overlay:** Toggle a translucent top-left HUD (`I` or `⌘I`) displaying up to 3 customizable fields (file name, dimensions, file size, date taken, camera, lens, exposure summary, shutter speed, aperture, ISO, focal length) parsed directly in Swift without `ImageIO`.
+- **Configurable Transitions:** Choose **None**, **Fade** (220 ms cross-dissolve), **Slide Left / Right**, or **Slide Up / Down** in Settings. Automatically disabled when macOS **Reduce Motion** is enabled.
+- **Clipboard & Finder Integration:** Copy the displayed image (`⌘C` / context menu) and reveal the active file in Finder (`⇧⌘R` / toolbar / context menu).
+- **Full-Screen Toolbar Auto-Hide:** Optional full-screen mode that reveals the bottom toolbar on mouse movement and keeps it hidden during arrow-key browsing.
+- **Multi-Language UI:** Localized across 8 languages (`EN`, `DE`, `FR`, `ES`, `PL`, `LT`, `NL`, `UA`), following macOS system language or overridden in Settings.
 - **Zero External Runtime Dependencies:** Universal `.app` bundle links only macOS system frameworks (`/System/Library/*`, `/usr/lib/*`)—no Homebrew or Swift runtime installation required on user machines.
 
 ## Controls
@@ -30,12 +47,16 @@ Most macOS image viewers rely on Apple's `ImageIO` / `CGImageSource` / Quick Loo
 | Action | Shortcut / Gesture |
 | --- | --- |
 | Open photo | `⌘O` or toolbar folder button (or drag & drop) |
+| Reveal in Finder | `⇧⌘R`, toolbar button, or context menu |
+| Copy image to clipboard | `⌘C`, Edit menu, or context menu |
 | Previous / Next photo | `←` / `→` or toolbar arrows (`Space` advances forward) |
-| Zoom to 100% at cursor | Single click on photo |
-| Pan while zoomed | Click and drag |
-| Return to fit | Single click, `Esc`, or navigate to another photo |
+| Zoom at cursor | Single click on photo, or `⌘` + scroll wheel |
+| Zoom In / Out / Fit / 100% / Default | `⌘+` (`+`) / `⌘-` (`-`) / `⌘0` (`0`, `Esc`) / `⌘1` / `⌘2` |
+| Pan while zoomed | Click and drag photo or drag inside minimap |
+| Toggle Info Overlay | `I`, `⌘I`, toolbar info button, or context menu |
 | Toggle Full Screen | `⌃⌘F`, double-click photo, or full-screen button (`Esc` exits after returning to fit) |
-| Toggle 220 ms fade | `⌘D` or toolbar half-circle button |
+| Toggle Fade transition | `⌘D` (or configure transition in Settings) |
+| Settings | `⌘,` or toolbar gear button |
 
 ## Building from Source
 
